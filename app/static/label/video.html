@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Smash Label · 영상 라벨</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/lab/lab.css">
+<link rel="stylesheet" href="/static/label/label.css">
+<link rel="stylesheet" href="/static/label/video.css">
+</head>
+<body class="vl">
+<header class="top">
+  <a class="brand" href="/label/video">Smash <b>Label</b></a>
+  <nav class="seg kind" aria-label="페이지">
+    <span class="segb on" aria-current="page">영상 라벨</span>
+    <a class="segb" href="/label#img/serve">이미지 라벨</a>
+    <a class="segb" href="/label/motion">움직임 확인</a>
+  </nav>
+  <select id="vidSel" aria-label="영상 선택"></select>
+  <div class="spacer"></div>
+  <span class="save" id="saveTag"></span>
+  <a class="link" href="/">운영 화면</a>
+</header>
+
+<main class="vl-main">
+  <section class="vl-left">
+    <div class="vl-stage">
+      <video id="vid" preload="auto" playsinline></video>
+      <div class="vl-board" id="board" aria-live="polite"></div>
+      <div class="vl-flash" id="flash"></div>
+    </div>
+
+    <div class="vl-ctrl">
+      <button class="b play" id="playBtn" title="재생 / 멈춤 (Space)">▶</button>
+      <button class="b" data-d="-5" title="5초 뒤로 (Shift+←)">−5s</button>
+      <button class="b" data-d="-1" title="1초 뒤로 (←)">−1s</button>
+      <button class="b" data-f="-1" title="한 장 뒤로 (,)">‹</button>
+      <button class="b" data-f="1" title="한 장 앞으로 (.)">›</button>
+      <button class="b" data-d="1" title="1초 앞으로 (→)">+1s</button>
+      <button class="b" data-d="5" title="5초 앞으로 (Shift+→)">+5s</button>
+      <span class="num" id="clock">0:00.0 / 0:00</span>
+      <div class="spacer"></div>
+      <div class="speed" id="speed" role="group" aria-label="재생 속도">
+        <button data-r="0.5">0.5×</button><button data-r="1" class="on">1×</button><button data-r="1.5">1.5×</button><button data-r="2">2×</button>
+      </div>
+    </div>
+
+    <div class="vl-tl">
+      <canvas id="tlAll" height="34" aria-label="전체 타임라인 · 눌러서 이동"></canvas>
+      <canvas id="tlZoom" height="54" aria-label="지금 근처 20초 · 눌러서 이동"></canvas>
+    </div>
+
+    <div class="vl-keys">
+      <span><kbd>A</kbd> <i class="dA"></i><b id="kA">팀 A</b> 서브</span>
+      <span><kbd>B</kbd> <i class="dB"></i><b id="kB">팀 B</b> 서브</span>
+      <span><kbd>E</kbd> 랠리 끝</span>
+      <span class="sep"></span>
+      <span><kbd>Space</kbd> 재생</span>
+      <span><kbd>←</kbd><kbd>→</kbd> 1초</span>
+      <span><kbd>,</kbd><kbd>.</kbd> 한 장</span>
+      <span><kbd>[</kbd><kbd>]</kbd> 이전·다음 서브</span>
+      <span><kbd>Z</kbd> 되돌리기</span>
+      <span><kbd>Del</kbd> 지우기</span>
+    </div>
+  </section>
+
+  <aside class="vl-side">
+    <div class="card score">
+      <div class="sc-row">
+        <div class="sc-team A"><span id="nmA">팀 A</span><small>처음 먼 쪽</small></div>
+        <input id="finA" inputmode="numeric" maxlength="2" placeholder="–" aria-label="팀 A 최종 점수">
+        <span class="colon">:</span>
+        <input id="finB" inputmode="numeric" maxlength="2" placeholder="–" aria-label="팀 B 최종 점수">
+        <div class="sc-team B"><span id="nmB">팀 B</span><small>처음 가까운 쪽</small></div>
+      </div>
+      <p class="sc-cap">최종 점수</p>
+      <div class="prog"><i id="pFill"></i></div>
+      <p class="pmsg" id="pMsg"></p>
+      <button class="btn primary done" id="doneBtn">완료로 저장</button>
+    </div>
+
+    <div class="card list">
+      <div class="lh"><h2>서브 기록 <span class="tag" id="cnt">0</span></h2><span class="lh-cols"><span>팀</span><span>점수</span><span>랠리 끝</span></span></div>
+      <ol id="marks"></ol>
+    </div>
+  </aside>
+</main>
+
+<div class="toast" id="toast" role="status"></div>
+<script src="/static/label/video.js"></script>
+</body>
+</html>

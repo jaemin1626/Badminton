@@ -6,7 +6,7 @@
 <title>Smash Label · 서브 라벨</title>
 <script>
   // 예전 주소(/label#영상@시각)는 영상 정답 라벨로
-  (() => { const h = decodeURIComponent(location.hash.slice(1)); if (h && !h.startsWith("img")) { const [v, at] = h.split("@"); location.replace("/label/video#" + v.split("/")[0] + "/truth" + (at ? "@" + at : "")); } })();
+  (() => { const h = decodeURIComponent(location.hash.slice(1)); if (h && !h.startsWith("img")) { const [v, at] = h.split("@"); location.replace("/label/video#" + v.split("/")[0] + (at ? "@" + at : "")); } })();
 </script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -17,10 +17,11 @@
 <body class="lbl">
 <header class="top">
   <a class="brand" href="/label">Smash <b>Label</b></a>
-  <div class="seg kind" role="group" aria-label="라벨 종류">
-    <a class="segb" id="toVideo" href="/label/video" title="영상에서 서브 시각·서브 팀 정답 입력">비디오</a>
-    <span class="segb on" aria-current="page">이미지</span>
-  </div>
+  <nav class="seg kind" aria-label="페이지">
+    <a class="segb" id="toVideo" href="/label/video">영상 라벨</a>
+    <span class="segb on" aria-current="page">이미지 라벨</span>
+    <a class="segb" href="/label/motion">움직임 확인</a>
+  </nav>
   <nav class="tabs" role="tablist">
     <button role="tab" data-mode="serve" title="AI-Hub 가 서브라고 한 묶음 · 서버를 고르거나 서브 아님">1 · 서브 확인</button>
     <button role="tab" data-mode="all" title="모든 묶음 · 서브인데 아니라고 된 것은 서버를 골라 서브로">2 · 전체 확인</button>

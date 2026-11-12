@@ -218,7 +218,13 @@ def label_page():
 
 @router.get("/label/video")
 def label_video_page():
-    """영상 정답 라벨 (서브 시각·서브 팀). 화면은 실험 페이지의 정답 입력을 라벨 모양으로 띄운 것 (lab.js 가 주소로 알아봄)"""
+    """영상 라벨: 서브 순간 A/B · 랠리 끝 E · 최종 점수만 (저장은 /api/lab/{vid}/truth). 추적 없어도 된다"""
+    return FileResponse(STATIC / "label" / "video.html")
+
+
+@router.get("/label/motion")
+def label_motion_page():
+    """움직임 확인: 코트·선수 설정, 추적·관절·서브 조건 보기 (예전 실험 페이지에서 정답 입력만 뺀 것)"""
     return FileResponse(STATIC / "lab" / "index.html")
 
 

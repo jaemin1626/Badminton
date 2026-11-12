@@ -47,14 +47,17 @@ const S = {
   view: { t0: 0, span: 40 }, jobTimer: null, truth: [],
 };
 
-// /label/video 로 열면 '영상 정답 라벨' 화면: 정답 입력 탭만 쓰고, 머리말은 라벨 페이지(비디오 | 이미지)
-const LABEL = location.pathname.startsWith("/label");
+// /label/motion 으로 열면 '움직임 확인': 설정·추적 확인 탭만 (정답 입력은 /label/video 새 화면), 머리말은 라벨 페이지
+const LABEL = false;
+const MOTION = location.pathname.startsWith("/label");
 function labelChrome() {
-  document.body.classList.add("lblv");
-  document.title = "Smash Label · 영상 정답";
+  document.body.classList.add("lblm");
+  document.title = "Smash Label · 움직임 확인";
   const br = $(".top .brand"); br.innerHTML = "Smash <b>Label</b>"; br.href = "/label/video";
-  br.insertAdjacentHTML("afterend", `<div class="seg kind" role="group" aria-label="라벨 종류"><span class="segb on" aria-current="page">비디오</span><a class="segb" href="/label#img/serve" title="AI-Hub 이미지 서브·서버 라벨">이미지</a></div>`);
+  br.insertAdjacentHTML("afterend", `<nav class="seg kind" aria-label="페이지"><a class="segb" href="/label/video">영상 라벨</a><a class="segb" href="/label#img/serve">이미지 라벨</a><span class="segb on" aria-current="page">움직임 확인</span></nav>`);
   $$('.top a.link[href^="/label"]').forEach(a => a.parentNode.removeChild(a));
+  const tt = $("#tabTruth"); if (tt) tt.style.display = "none";
+  $("#tabSetup").textContent = "코트 · 선수 설정"; $("#tabView").textContent = "추적 · 서브 조건";
 }
 
 /* ---------------- 공통 ---------------- */
@@ -131,7 +134,7 @@ function iou(a, b) {
 
 /* ---------------- 시작 ---------------- */
 async function boot() {
-  if (LABEL) labelChrome();
+  if (MOTION) labelChrome();
   const list = await api("/api/videos");
   const sel = $("#vidSel");
   sel.innerHTML = list.map(m => `<option value="${m.id}">${m.name} · ${fmt(m.duration || 0)}</option>`).join("") || `<option value="">영상 없음 · 운영 화면에서 올려 주세요</option>`;
@@ -230,6 +233,7 @@ function askSameName(p) {
 function setMode(m) {
   if (m !== "setup" && $("#tabView").disabled) return;
   if (LABEL && m !== "truth") return;
+  if (MOTION && m === "truth") m = "view";
   S.mode = m;
   $$(".tabs button").forEach(b => b.classList.toggle("on", b.dataset.mode === m));
   $("#setup").classList.toggle("hidden", m !== "setup");

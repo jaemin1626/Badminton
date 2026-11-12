@@ -1,0 +1,105 @@
+/* Smash Label — 영상 라벨 (서브 A/B · 랠리 끝 E 만). 색·상단·버튼은 lab.css 를 그대로 쓴다. */
+body.vl{--tA:#4f9bff;--tB:#ff6a55;--end:#c8f560;height:100vh;display:flex;flex-direction:column;overflow:hidden}
+.vl .seg.kind{display:flex;gap:2px;background:var(--panel);border-radius:9px;padding:3px}
+.vl .save{font:12px var(--mono);color:var(--muted)}
+.vl .save.bad{color:var(--rejB)}
+
+.vl-main{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 400px;gap:14px;padding:12px 16px}
+
+/* 왼쪽: 영상 · 조작 · 타임라인 · 키 */
+.vl-left{display:flex;flex-direction:column;gap:8px;min-width:0;min-height:0}
+.vl-stage{position:relative;flex:1;min-height:0;background:#0c0f0e;border-radius:12px;overflow:hidden;display:flex;align-items:center;justify-content:center}
+.vl-stage video{max-width:100%;max-height:100%;display:block;cursor:pointer}
+.vl-board{position:absolute;left:14px;top:14px;background:#0b100ee6;border:1px solid #ffffff1a;border-radius:10px;padding:8px 10px;min-width:190px;pointer-events:none}
+.vl-board:empty{display:none}
+.vl-board .r{display:flex;align-items:center;gap:8px;font-weight:700;font-size:14px;padding:2px 0}
+.vl-board .r i{width:4px;height:18px;border-radius:2px}
+.vl-board .A i{background:var(--tA)} .vl-board .B i{background:var(--tB)}
+.vl-board .nm{flex:1}
+.vl-board .sv{color:var(--end);font-size:11px}
+.vl-board b{font:800 26px/1 "Barlow Condensed",sans-serif;min-width:34px;text-align:right}
+.vl-board .ft{font-size:11.5px;color:var(--muted);margin-top:4px}
+.vl-board .ft .q{color:var(--rejC)}
+.vl-flash{position:absolute;right:16px;top:14px;font:800 30px "Barlow Condensed","Noto Sans KR",sans-serif;padding:4px 16px;border-radius:10px;opacity:0;transition:opacity .35s;pointer-events:none}
+.vl-flash.show{opacity:1;transition:none}
+.vl-flash.A{background:var(--tA);color:#08121f} .vl-flash.B{background:var(--tB);color:#1f0b06} .vl-flash.E{background:var(--end);color:#152000} .vl-flash.X{background:#000c;color:var(--text)}
+
+.vl-ctrl{display:flex;align-items:center;gap:6px}
+.vl-ctrl .b{min-width:44px;height:34px}
+.vl-ctrl .play{min-width:52px;font-size:15px}
+.vl-ctrl .num{margin-left:8px;font-size:14px;color:var(--text)}
+.speed{display:flex;background:var(--panel);border-radius:8px;padding:2px}
+.speed button{border:0;background:none;border-radius:6px;padding:5px 10px;font:12px var(--mono);color:var(--muted);cursor:pointer}
+.speed button.on{background:var(--panel2);color:var(--text)}
+
+.vl-tl{display:flex;flex-direction:column;gap:4px}
+.vl-tl canvas{width:100%;display:block;border-radius:8px;background:var(--panel);cursor:pointer}
+
+.vl-keys{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:12.5px;color:var(--muted);padding:2px 2px 0}
+.vl-keys span{display:inline-flex;align-items:center;gap:4px}
+.vl-keys .sep{width:1px;height:14px;background:var(--line)}
+.vl-keys b{color:var(--text);font-weight:500}
+.vl-keys i{width:8px;height:8px;border-radius:50%;display:inline-block}
+.dA{background:var(--tA)} .dB{background:var(--tB)}
+
+/* 오른쪽 */
+.vl-side{display:flex;flex-direction:column;gap:12px;min-height:0}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px}
+.score .sc-row{display:grid;grid-template-columns:1fr 64px 10px 64px 1fr;align-items:center;gap:6px}
+.sc-team{display:flex;flex-direction:column;font-weight:700;font-size:14px;min-width:0}
+.sc-team span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sc-team small{font-weight:400;font-size:11px;color:var(--muted)}
+.sc-team.A{border-left:4px solid var(--tA);padding-left:8px}
+.sc-team.B{border-right:4px solid var(--tB);padding-right:8px;text-align:right}
+.score input{width:64px;height:52px;text-align:center;font:800 32px "Barlow Condensed",sans-serif;background:var(--panel2);border:1px solid var(--line);border-radius:10px;color:var(--text)}
+.score input:focus{outline:none;border-color:var(--wood)}
+.score .colon{font:800 26px "Barlow Condensed",sans-serif;color:var(--muted);text-align:center}
+.sc-cap{text-align:center;font-size:11.5px;color:var(--muted);margin:4px 0 10px}
+.prog{height:6px;background:var(--panel2);border-radius:3px;overflow:hidden}
+.prog i{display:block;height:100%;width:0;background:var(--wood);transition:width .2s}
+.prog i.ok{background:var(--ok)}
+.pmsg{font-size:12.5px;color:var(--muted);margin:8px 0 10px;min-height:19px}
+.pmsg .ok{color:var(--ok)} .pmsg .ng{color:var(--rejC)}
+.done{width:100%;height:40px}
+.done.saved{background:transparent;color:var(--ok);border-color:var(--ok)}
+
+.list{flex:1;min-height:0;display:flex;flex-direction:column;padding:12px 8px 8px 12px}
+.lh{display:flex;align-items:center;justify-content:space-between;padding-right:8px}
+.lh h2{margin:0 0 6px}
+.lh-cols{display:grid;grid-template-columns:62px 48px 92px 24px;font-size:11px;color:var(--muted);text-align:center}
+.lh-cols span:last-child{grid-column:3}
+#marks{list-style:none;margin:0;padding:0 4px 0 0;overflow-y:auto;flex:1}
+#marks li{display:grid;grid-template-columns:26px 1fr 62px 48px 92px 24px;align-items:center;gap:0 4px;padding:5px 4px;border-radius:8px;cursor:pointer;border:1px solid transparent}
+#marks li:hover{background:var(--panel2)}
+#marks li.now{background:#2a332f}
+#marks li.sel{border-color:var(--wood);background:var(--panel2)}
+#marks li.pend{opacity:.75}
+#marks .no{font:12px var(--mono);color:var(--muted);text-align:right}
+#marks .tt{font:600 14px var(--mono)}
+#marks .tt small{display:block;font:400 10.5px var(--mono);color:var(--muted)}
+#marks .nud{display:none;gap:2px;margin-top:2px}
+#marks li.sel .nud{display:flex}
+#marks .nud button{border:1px solid var(--line);background:var(--panel);border-radius:4px;font:10.5px var(--mono);padding:0 5px;cursor:pointer;color:var(--muted)}
+#marks .team{display:flex;gap:2px;justify-content:center}
+#marks .team button{width:28px;height:26px;border-radius:6px;border:1px solid var(--line);background:none;font-weight:700;font-size:12px;color:var(--muted);cursor:pointer}
+#marks .team .A.on{background:var(--tA);border-color:var(--tA);color:#08121f}
+#marks .team .B.on{background:var(--tB);border-color:var(--tB);color:#1f0b06}
+#marks .team.auto .on{background:none;border-style:dashed;color:var(--text)}
+#marks .team.none button{border-color:var(--rejC)}
+#marks .sc{font:600 13px var(--mono);text-align:center}
+#marks .end{font:12px var(--mono);text-align:center;color:var(--muted)}
+#marks .end.on{color:var(--end)}
+#marks .end small{display:block;font-size:10.5px;color:var(--muted)}
+#marks .del{border:0;background:none;color:var(--muted);font-size:16px;cursor:pointer;border-radius:5px}
+#marks .del:hover{color:var(--rejB);background:#ff5d6c1a}
+#marks .cand{grid-column:2/-1;font-size:11.5px;color:var(--rejC);display:flex;gap:8px;align-items:center}
+#marks .cand button{border:1px solid var(--rejC);background:none;color:var(--rejC);border-radius:5px;font-size:11.5px;padding:0 6px;cursor:pointer}
+#marks .empty{display:block;color:var(--muted);text-align:center;padding:40px 10px;cursor:default;line-height:1.9}
+#marks .empty:hover{background:none}
+
+@media (max-width:1100px){
+  body.vl{height:auto;overflow:auto}
+  .vl-main{grid-template-columns:1fr}
+  .vl-stage{min-height:300px}
+  .list{max-height:60vh}
+}

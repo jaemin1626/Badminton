@@ -48,8 +48,8 @@ def _foot_court(H, b):
 
 @router.get("/lab")
 def lab_page():
-    """예전 실험 페이지 주소. 영상 정답 라벨(/label/video)로 넘긴다 (#영상/탭 은 브라우저가 그대로 붙여 감)"""
-    return RedirectResponse("/label/video", status_code=301)
+    """예전 실험 페이지 주소. 움직임 확인(/label/motion)으로 넘긴다 (#영상/탭 은 브라우저가 그대로 붙여 감)"""
+    return RedirectResponse("/label/motion", status_code=302)
 
 
 @router.get("/api/lab/{vid}")
@@ -845,7 +845,7 @@ def lab_truth_from_op(vid: str, req: FromOpReq):
     if not (L / "tracks.npz").exists():
         job = lab_track(vid)
     return {"marks": len(data["marks"]), "final": data["final"], "made_config": made_cfg, "tracking": bool(job),
-            "url": f"/label/video#{vid}/truth"}
+            "url": f"/label/video#{vid}"}
 
 
 @router.put("/api/lab/{vid}/truth")
