@@ -42,7 +42,7 @@ async function boot() {
   const [main, at] = decodeURIComponent(location.hash.slice(1)).split("@");
   const want = main.split("/")[0];
   const vid = list.find(m => m.id === want)?.id || list[0]?.id;
-  sel.onchange = () => openVideo(sel.value);
+  sel.onchange = () => { sel.blur(); openVideo(sel.value); };   // 고른 뒤 선택 상자에 초점이 남으면 A/B/E 키가 안 먹음
   bindUi();
   if (vid) { sel.value = vid; await openVideo(vid, at && !isNaN(+at) ? +at : null); }
   requestAnimationFrame(loop);
