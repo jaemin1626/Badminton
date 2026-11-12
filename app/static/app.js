@@ -1591,8 +1591,8 @@ function manualPlay(st, points) {
   return { list: out, summ: { score: out.length ? out[out.length - 1].score : score, game, games, over, over_extra: extra, over_at: overAt, rallies: out.length, target, gtw } };
 }
 function mPlay() { return mPlayCache || (mPlayCache = manualPlay(S.man.setup, S.man.points)); }
-function mChanged(now = false) {
-  mPlayCache = null; S.man.confirmed = false;
+function mChanged(now = false, keepConfirm = false) {
+  mPlayCache = null; if (!keepConfirm) S.man.confirmed = false;
   clearTimeout(mSaveT); mSaveT = setTimeout(mSaveNow, now ? 0 : 600);
   const tag = $("#mSaved"); if (tag) { tag.textContent = "저장 중"; tag.classList.remove("ok"); }
 }
@@ -1626,7 +1626,8 @@ async function goM(n) {
 }
 async function mLoad() {
   let m = null; try { m = await api(`/api/videos/${S.vid}/manual`); } catch { }
-  S.man = { setup: { ...mDefault(), ...(m?.setup || {}) }, points: m?.points || [], confirmed: !!m?.confirmed };
+  S.man = { setup: { ...mDefault(), ...(m?.setup || {}) }, points: m?.points || [], highlights: m?.highlights || [], confirmed: !!m?.confirmed };
+  S.mHlStart = null;
   mPlayCache = null; mUndo = [];
 }
 function renderMStepper() {
@@ -1773,6 +1774,22 @@ function mUndoLast() {
   pts.splice(pts.indexOf(p), 1); S.mSel = -1; mChanged();
   mBanner(`${fmtTime(p.t)} ${esc(mName(p.team))} 득점을 지웠어요`, null, false); mRefresh();
 }
+/* 하이라이트: S = 시작 · E = 끝 */
+const fmtT1 = t => `${fmtTime(t)}.${Math.floor((t % 1) * 10)}`;
+function mHlStart() {
+  if (!video) return;
+  S.mHlStart = Math.round(video.currentTime * 100) / 100; S.mTab = "hl";
+  mBanner(`하이라이트 시작 ${fmtT1(S.mHlStart)} · 끝나는 곳에서 <b>E</b>`, null, false); mRefresh();
+}
+function mHlEnd() {
+  if (!video) return;
+  const t = Math.round(video.currentTime * 100) / 100;
+  if (S.mHlStart == null) { toast("먼저 하이라이트가 시작하는 곳에서 S를 누르세요", true); return; }
+  if (t - S.mHlStart < 0.5) { toast("끝은 시작보다 0.5초 넘게 뒤여야 해요", true); return; }
+  const hl = S.man.highlights; hl.push({ t0: S.mHlStart, t1: t }); hl.sort((a, b) => a.t0 - b.t0);
+  S.mHlStart = null; S.mTab = "hl"; mChanged(false, true);
+  mBanner(`하이라이트 ${hl.length}개째 · ${(t - hl.find(h => h.t1 === t).t0).toFixed(1)}초`, null, false); mRefresh();
+}
 function mBanner(html, team, undo) {
   const b = $("#mBanner"); if (!b) return;
   b.innerHTML = `${team ? `<i style="background:var(--team${team})"></i>` : ""}${html}${undo ? `<span class="u">되돌리기 Z</span>` : ""}`;
@@ -1845,15 +1862,15 @@ function mRenderSide() {
   box.innerHTML = `<div class="m-big"><div><span style="color:var(--teamA)">${esc(mName("A"))}${srv === "A" ? " · 서브" : ""}</span><b>${sc.A}</b></div><i>:</i><div><span style="color:var(--teamB)">${esc(mName("B"))}${srv === "B" ? " · 서브" : ""}</span><b>${sc.B}</b></div></div>
     <div class="m-chips"><span>${mRuleText(st)}</span>${summ.gtw > 1 ? `<span>${summ.game}게임</span>` : ""}<span>랠리 ${summ.rallies}개</span>${summ.over ? `<span class="${chk ? "bad" : "ok"}">${chk ? "경기 끝 뒤 득점 있음" : "경기 끝"}</span>` : ""}</div>
     ${summ.games.length && summ.gtw > 1 ? `<div class="m-chips">${summ.games.map((g, i) => `<span>${i + 1}G ${g.A}:${g.B}</span>`).join("")}</div>` : ""}
-    <div class="m-lh"><b>득점 기록</b><span id="mSaved" class="m-saved ok">${mSaveT ? "저장 중" : "자동 저장됨"}</span></div>
-    <ol class="m-list" id="mList">${[...list].map((e, i) => ({ e, i })).reverse().map(({ e, i }) => `
+    <div class="m-lh"><div class="seg m-tabs"><button data-tab="pts" class="${S.mTab !== "hl" ? "on" : ""}">득점 기록 ${list.length}</button><button data-tab="hl" class="${S.mTab === "hl" ? "on" : ""}">하이라이트 ${S.man.highlights.length}${S.mHlStart != null ? " ●" : ""}</button></div><span id="mSaved" class="m-saved ok">${mSaveT ? "저장 중" : "자동 저장됨"}</span></div>
+    ${S.mTab === "hl" ? mHlListHtml() : `<ol class="m-list" id="mList">${[...list].map((e, i) => ({ e, i })).reverse().map(({ e, i }) => `
       <li data-i="${i}" class="${i === S.mSel ? "sel" : ""} ${i === now.i ? "now" : ""} ${e.team}${summ.over_at >= 0 && i >= summ.over_at ? " extra" : ""}">
         <span class="no">${i + 1}</span><button class="tt" data-go="${i}" title="이 장면으로">${fmtTime(e.t)}.${Math.floor((e.t % 1) * 10)}</button>
         <button class="tm" data-tg="${i}" title="득점 팀 바꾸기"><i></i>${esc(mName(e.team))}</button>
         <b class="sc">${e.score.A}:${e.score.B}${e.game_end ? "<small>끝</small>" : ""}</b>
         <button class="del" data-del="${i}" aria-label="${i + 1}번 지우기">×</button></li>`).join("") || `<li class="empty">영상을 보다가 랠리가 끝나는 순간<br><kbd>A</kbd> 또는 <kbd>B</kbd>를 누르세요</li>`}</ol>
-    <p class="hint-s">줄을 누르면 그 장면으로 · 팀을 누르면 득점 팀 바꾸기 · 고른 줄은 <kbd>-</kbd><kbd>=</kbd>로 0.1초씩</p>
-    <div class="m-keys"><span><kbd>Space</kbd> 재생/정지 · <kbd>←</kbd><kbd>→</kbd> 5초 (Shift 1초)</span><span><kbd>A</kbd><kbd>B</kbd> 득점 · <kbd>Z</kbd> 마지막 기록 취소</span></div>
+    <p class="hint-s">줄을 누르면 그 장면으로 · 팀을 누르면 득점 팀 바꾸기 · 고른 줄은 <kbd>-</kbd><kbd>=</kbd>로 0.1초씩</p>`}
+    <div class="m-keys"><span><kbd>Space</kbd> 재생/정지 · <kbd>←</kbd><kbd>→</kbd> 5초 (Shift 1초)</span><span><kbd>A</kbd><kbd>B</kbd> 득점 · <kbd>Z</kbd> 마지막 기록 취소</span><span><kbd>S</kbd> 하이라이트 시작 · <kbd>E</kbd> 끝</span></div>
     <button class="cta" id="mDone">기록 끝내고 저장하기</button>`;
   const pts = () => S.man.points, byI = i => { const e = mPlay().list[i]; return pts().find(p => p.t === e.t && p.team === e.team); };
   $$("#mList li[data-i]", box).forEach(li => li.onclick = e => { if (e.target.closest("button")) return; S.mSel = +li.dataset.i; mRenderSide(); });
@@ -1861,6 +1878,10 @@ function mRenderSide() {
   $$("[data-tg]", box).forEach(b => b.onclick = () => { const p = byI(+b.dataset.tg); p.team = p.team === "A" ? "B" : "A"; S.mSel = +b.dataset.tg; mChanged(); mRefresh(); });
   $$("[data-del]", box).forEach(b => b.onclick = () => { const p = byI(+b.dataset.del); pts().splice(pts().indexOf(p), 1); S.mSel = -1; mChanged(); mRefresh(); });
   $("#mDone").onclick = async () => { await mSaveNow(); goM(4); };
+  $$(".m-tabs button", box).forEach(b => b.onclick = () => { S.mTab = b.dataset.tab; mRenderSide(); });
+  $$("[data-hgo]", box).forEach(b => b.onclick = () => { video.currentTime = S.man.highlights[+b.dataset.hgo].t0; video.play(); });
+  $$("[data-hdel]", box).forEach(b => b.onclick = () => { S.man.highlights.splice(+b.dataset.hdel, 1); mChanged(false, true); mRefresh(); });
+  const hc = $("#mHlCancel", box); if (hc) hc.onclick = () => { S.mHlStart = null; mRefresh(); };
   const sel = $("#mList li.sel", box); if (sel) sel.scrollIntoView({ block: "nearest" });
 }
 function mDrawTl() {
@@ -1868,6 +1889,8 @@ function mDrawTl() {
   const dur = S.meta.duration, { list } = mPlay();
   tl.innerHTML = `<div class="done" style="width:${(list.length ? list[list.length - 1].t / dur * 100 : 0)}%"></div>`
     + list.map((e, i) => `<span class="mk ${e.team} ${i === S.mSel ? "sel" : ""}" data-i="${i}" style="left:${e.t / dur * 100}%" title="${i + 1}번 · ${fmtTime(e.t)} · ${esc(mName(e.team))} ${e.score.A}:${e.score.B}"></span>`).join("")
+    + S.man.highlights.map((h, i) => `<span class="hl" style="left:${h.t0 / dur * 100}%;width:${Math.max(.3, (h.t1 - h.t0) / dur * 100)}%" title="하이라이트 ${i + 1} · ${fmtT1(h.t0)}–${fmtT1(h.t1)}"></span>`).join("")
+    + (S.mHlStart != null ? `<span class="hl-s" style="left:${S.mHlStart / dur * 100}%" title="하이라이트 시작"></span>` : "")
     + `<span class="head" id="mHead"></span>`;
 }
 function mBindTl() {
@@ -1906,6 +1929,8 @@ function mKey(e) {
   if (k === "a" || k === "ㅁ") { mAddPoint("A"); return true; }
   if (k === "b" || k === "ㅠ") { mAddPoint("B"); return true; }
   if (k === "z" || k === "ㅋ") { mUndoLast(); return true; }
+  if (k === "s" || k === "ㄴ") { mHlStart(); return true; }
+  if (k === "e" || k === "ㄷ") { mHlEnd(); return true; }
   if (k === " ") { video.paused ? video.play() : video.pause(); return true; }
   if (k === "ArrowLeft" || k === "ArrowRight") { video.currentTime = Math.max(0, video.currentTime + (k === "ArrowLeft" ? -1 : 1) * (e.shiftKey ? 1 : 5)); return true; }
   if (k === "-" || k === "=") return mNudge(k === "-" ? -0.1 : 0.1);
@@ -1934,6 +1959,14 @@ function renderMSave(v) {
       <div id="mOut">${S.meta.has_overlay && !S.renderJob ? `<video src="/api/videos/${S.vid}/stream?kind=overlay" controls playsinline preload="metadata" class="m-outv"></video>` : ""}</div>
       <button class="cta" id="mRender">${S.meta.has_overlay ? "점수 영상 다시 만들기" : "점수 영상 만들기"}</button>
       ${S.meta.has_overlay ? `<a class="mc-go ghost m-dl" href="/api/videos/${S.vid}/download/overlay.mp4">영상 받기</a>` : ""}
+      <div class="m-hlbox">
+        <h3>하이라이트 영상 <small>${S.man.highlights.length ? `${S.man.highlights.length}개 · ${fmtTime(S.man.highlights.reduce((a, h) => a + h.t1 - h.t0, 0))}` : ""}</small></h3>
+        ${S.man.highlights.length ? `
+          <div id="mHlOut">${S.meta.has_highlight && !S.hlJob ? `<video src="/api/videos/${S.vid}/stream?kind=highlight&v=${S.hlVer || 0}" controls playsinline preload="metadata" class="m-outv"></video>` : ""}</div>
+          <button class="mc-go hl" id="mHl">${S.meta.has_highlight ? "하이라이트 다시 만들기" : "하이라이트 영상 만들기"}</button>
+          ${S.meta.has_highlight ? `<a class="mc-go ghost m-dl" href="/api/videos/${S.vid}/download/highlight.mp4">하이라이트 받기</a>` : ""}`
+        : `<p class="hint-s">점수 기록 화면에서 하이라이트가 시작하는 곳에 <kbd>S</kbd>, 끝나는 곳에 <kbd>E</kbd>를 누르면 여기서 모아 만들 수 있어요.</p>`}
+      </div>
       <a class="link-btn" href="/api/videos/${S.vid}/download/events.csv">득점 기록 받기 (CSV)</a>
     </aside></main>
     ${chk && !S.man.confirmed ? `<div class="m-modal" id="mModal"><div class="m-dlg card" role="dialog" aria-modal="true" aria-labelledby="mmT">
@@ -1944,12 +1977,40 @@ function renderMSave(v) {
       <div class="m-da"><button class="mc-go ghost" id="mmBack">기록 다시 보기</button><button class="mc-go" id="mmOk">이대로 저장</button></div></div></div>` : ""}`;
   $("#mBack").onclick = () => goM(3);
   $("#mRender").onclick = mStartRender;
+  const hb = $("#mHl"); if (hb) hb.onclick = mStartHl;
+  if (S.hlJob) mPollHl();
   if ($("#mModal")) {
     $("#mmBack").onclick = () => goM(3);
     $("#mmOk").onclick = async () => { S.man.confirmed = true; await mSaveNow(); renderMSave(v); toast("이대로 저장했어요"); };
     $("#mmOk").focus();
   }
   if (S.renderJob) mPollRender();
+}
+async function mStartHl() {
+  try { await mSaveNow(); S.hlJob = await api(`/api/videos/${S.vid}/highlight`, { method: "POST" }); mPollHl(); }
+  catch (e) { toast(e.message, true); }
+}
+function mPollHl() {
+  const tick = async () => {
+    if (!S.hlJob || S.step !== 8 || S.mstep !== 4) return;
+    const b = $("#mHl");
+    try {
+      const j = await api(`/api/jobs/${S.hlJob.id}`);
+      if (b) { b.disabled = true; b.textContent = `하이라이트 만드는 중 ${Math.round(j.progress * 100)}%`; }
+      if (j.state === "done") { S.hlJob = null; S.meta.has_highlight = true; S.hlVer = Date.now(); toast("하이라이트 영상을 만들었어요"); renderMSave($("#view")); return; }
+      if (["error", "cancelled"].includes(j.state)) { S.hlJob = null; toast("하이라이트 만들기 실패: " + j.error, true); renderMSave($("#view")); return; }
+    } catch (e) { S.hlJob = null; toast(e.message, true); return; }
+    setTimeout(tick, 1000);
+  };
+  tick();
+}
+function mHlListHtml() {
+  const hl = S.man.highlights, tot = hl.reduce((a, h) => a + h.t1 - h.t0, 0);
+  return `${S.mHlStart != null ? `<div class="m-hlp"><i></i>시작 ${fmtT1(S.mHlStart)} 찍음 · 끝나는 곳에서 <kbd>E</kbd> <button class="link-btn" id="mHlCancel">취소</button></div>` : ""}
+    <ol class="m-list hl" id="mHlList">${hl.map((h, i) => `<li><span class="no">${i + 1}</span><button class="tt" data-hgo="${i}" title="재생">▶ ${fmtT1(h.t0)}</button>
+      <span class="tm">– ${fmtT1(h.t1)}</span><b class="sc">${(h.t1 - h.t0).toFixed(1)}초</b><button class="del" data-hdel="${i}" aria-label="${i + 1}번 하이라이트 지우기">×</button></li>`).join("")
+      || `<li class="empty">하이라이트가 시작하는 곳에서 <kbd>S</kbd>,<br>끝나는 곳에서 <kbd>E</kbd>를 누르세요</li>`}</ol>
+    <p class="hint-s">${hl.length ? `모두 ${hl.length}개 · ${fmtTime(tot)} · 저장 화면에서 이어 붙인 영상으로 받아요` : "점수판도 그 시점 점수로 함께 들어가요"}</p>`;
 }
 async function mStartRender() {
   try { await mSaveNow(); S.renderJob = await api(`/api/videos/${S.vid}/render`, { method: "POST" }); mPollRender(); }

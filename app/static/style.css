@@ -639,3 +639,15 @@ main.m-save{grid-template-columns:minmax(0,1fr) 380px;max-width:1180px}
 .mc-art.keys .k.A{background:var(--teamA);transform:rotate(-8deg)} .mc-art.keys .k.B{background:var(--teamB);transform:rotate(7deg) translateY(10px)}
 @media (max-width:520px){.mc-art{display:none}.mode-card .mc-top{padding-right:0}}
 .up-mode.ai,.up-mode.man{border-left:4px solid var(--mc-line);background:linear-gradient(90deg,color-mix(in srgb,var(--mc-line) 12%,var(--panel)),var(--panel) 70%)}
+
+/* 하이라이트 */
+.m-tabs{flex:1;max-width:280px;padding:3px} .m-tabs button{padding:5px 6px;font-size:12px}
+.m-tl .hl{position:absolute;bottom:0;height:7px;background:var(--accent);border-radius:3px 3px 0 0;opacity:.9;pointer-events:none}
+.m-tl .hl-s{position:absolute;top:0;bottom:0;width:3px;margin-left:-1px;background:var(--accent);box-shadow:0 0 0 2px color-mix(in srgb,var(--accent) 35%,transparent);pointer-events:none}
+.m-list.hl li{grid-template-columns:24px 80px minmax(0,1fr) 54px 22px;cursor:default}
+.m-hlp{display:flex;align-items:center;gap:8px;font-size:13px;background:color-mix(in srgb,var(--accent) 18%,var(--panel));border-radius:10px;padding:7px 10px}
+.m-hlp i{width:8px;height:8px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 40%,transparent);animation:blink 1.2s infinite}
+.m-hlp .link-btn{margin:0 0 0 auto;display:inline}
+.m-hlbox{margin-top:18px;border-top:1px solid var(--line);padding-top:14px;display:flex;flex-direction:column;gap:8px}
+.m-hlbox h3{margin:0;font-size:15px} .m-hlbox h3 small{font-weight:400;color:var(--muted);margin-left:6px}
+.mc-go.hl{background:var(--accent);color:var(--accent-ink)}

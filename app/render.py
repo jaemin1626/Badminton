@@ -88,7 +88,7 @@ def scoreboard(state: dict, setup: dict, scale: float, pop: float = 0.0) -> Imag
 def timeline_states(events: list, setup: dict):
     """프레임 → 표시 상태. 점수는 서브 준비(정지 시작) 시점에 바뀐다."""
     st = {"A": int(setup.get("scoreA", 0)), "B": int(setup.get("scoreB", 0))}
-    keys, states = [0], [{"score": dict(st), "server": setup.get("first", "A"), "game": 1, "changed": None}]
+    keys, states = [0], [{"score": dict(st), "server": setup.get("first", "A"), "game": int(setup.get("game", 1) or 1), "changed": None}]
     for ev in events:
         if ev.get("removed") or ev.get("server") is None:
             continue
@@ -223,6 +223,54 @@ def render_overlay(src: str, out: str, events: list, setup: dict, progress=None,
         cap.release()
         if proc.poll() is None:
             proc.kill()
+
+
+def render_highlight(src: str, out: str, segments: list, events: list, setup: dict, progress=None, stop=None,
+                     scoreboard_on: bool = True):
+    """하이라이트 영상: 구간(segments=[{t0,t1}])마다 잘라서 그 구간 점수판을 얹고 이어 붙인다.
+    구간 첫 장면의 점수·서버·게임은 그 시각까지의 득점으로 정하고, 구간 안 득점만 구간 기준 시각으로 옮겨 그린다."""
+    import tempfile
+    segs = sorted(({"t0": float(s["t0"]), "t1": float(s["t1"])} for s in segments), key=lambda s: s["t0"])
+    if not segs:
+        raise ValueError("하이라이트 구간이 없어요")
+    evs = sorted((e for e in events if not e.get("removed") and e.get("server") is not None), key=lambda e: e.get("t_still", e["t"]))
+    tmp = Path(tempfile.mkdtemp(prefix="hl_", dir=str(Path(out).parent)))
+    parts = []
+    try:
+        for i, sg in enumerate(segs):
+            if stop is not None and stop.is_set():
+                raise InterruptedError("취소됨")
+            base = i / len(segs)
+            prog = (lambda p, m, base=base, i=i: progress(base + p / len(segs), f"{i + 1}/{len(segs)}번 하이라이트 · {m}")) if progress else None
+            clip = tmp / f"cut_{i:03d}.mp4"
+            subprocess.run([ffmpeg_exe(), "-y", "-loglevel", "error", "-ss", f"{sg['t0']:.3f}", "-i", src, "-t", f"{sg['t1'] - sg['t0']:.3f}",
+                            "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k",
+                            str(clip)], check=True, capture_output=True)
+            fps = cv2.VideoCapture(str(clip)).get(cv2.CAP_PROP_FPS) or 30.0
+            st = {**setup}
+            before = [e for e in evs if e.get("t_still", e["t"]) <= sg["t0"]]
+            if before:
+                e = before[-1]
+                st.update(scoreA=e["score"]["A"], scoreB=e["score"]["B"], first=e["server"], game=e.get("game", 1))
+            inside = []
+            for e in evs:
+                t = e.get("t_still", e["t"])
+                if sg["t0"] < t < sg["t1"]:
+                    f = int(round((t - sg["t0"]) * fps))
+                    inside.append({**e, "frame": f, "frame_still": f})
+            part = tmp / f"part_{i:03d}.mp4"
+            render_overlay(str(clip), str(part), inside, st, prog, stop=stop, scoreboard_on=scoreboard_on)
+            parts.append(part)
+        lst = tmp / "list.txt"
+        lst.write_text("".join(f"file '{p.name}'\n" for p in parts), encoding="utf-8")
+        r = subprocess.run([ffmpeg_exe(), "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", str(lst), "-c", "copy",
+                            "-movflags", "+faststart", out], capture_output=True)
+        if r.returncode != 0:
+            raise RuntimeError("ffmpeg 이어 붙이기 실패: " + r.stderr.decode(errors="ignore")[-800:])
+    finally:
+        for p in tmp.iterdir():
+            p.unlink()
+        tmp.rmdir()
 
 
 def make_preview(src: str, out: str, progress=None, total_frames: int = 0):

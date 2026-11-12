@@ -25,7 +25,7 @@ from pydantic import BaseModel, Field
 from . import analysis as A
 from . import court as C
 from . import server_model as SM
-from .render import make_preview, render_overlay
+from .render import make_preview, render_highlight, render_overlay
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "data" / "videos"
@@ -327,6 +327,7 @@ def get_video(vid: str):
     meta["has_overlay"] = (d / "overlay.mp4").exists()
     meta["has_preview"] = (d / "preview.mp4").exists()
     meta["has_public"] = (d / "public.mp4").exists()
+    meta["has_highlight"] = (d / "highlight.mp4").exists()
     meta["active_jobs"] = {k: JOBS[j].to_dict() for k, j in meta.get("jobs", {}).items() if j in JOBS}
     return meta
 
@@ -361,7 +362,7 @@ def patch_meta(vid: str, body: dict):
     elif body.get("mode") == "manual" and not cur_manual:
         m = read_json(d / "manual.json")
         if m and m.get("setup"):
-            _manual_result(d, ManualReq(**{k: m[k] for k in ("setup", "points", "confirmed") if k in m}))
+            _manual_result(d, ManualReq(**{k: m[k] for k in ("setup", "points", "confirmed", "highlights") if k in m}))
     write_json(d / "meta.json", meta)
     return meta
 
@@ -381,7 +382,7 @@ def frame(vid: str, idx: int, w: int | None = None):
 def stream(vid: str, request: Request, kind: str = "auto"):
     """영상 재생 (Range 지원). kind: auto | source | preview | overlay | public | truth_overlay(정답 라벨 기준 점수)"""
     d = vdir(vid)
-    if kind in ("overlay", "public"):
+    if kind in ("overlay", "public", "highlight"):
         p = d / f"{kind}.mp4"
     elif kind == "truth_overlay":   # tools/render_truth.py 결과 (폴더 이름.mp4)
         p = d / f"{vid}.mp4"
@@ -812,6 +813,7 @@ class ManualReq(BaseModel):
     setup: dict = Field(default_factory=dict)     # nameA nameB target(None=자유·제한 없음) games_to_win first scoreA scoreB game ours ours_row 대회…
     points: list[dict] = Field(default_factory=list)   # [{t: 누른 시각(초), team: 'A'|'B'}]
     confirmed: bool = False                       # 점수 규칙과 안 맞아도 이대로 저장한다고 확인함
+    highlights: list[dict] = Field(default_factory=list)   # [{t0, t1}] 하이라이트 구간 (S 시작 · E 끝)
 
 
 def manual_play(setup: dict, points: list) -> tuple[list, dict]:
@@ -856,7 +858,10 @@ def _manual_result(d: Path, req: "ManualReq") -> dict:
                "server": e["server"], "score": e["score"], "game": e["game"], "won": e["team"], "flags": []} for i, e in enumerate(play)]
     setup = {**st, "input": "manual", "target": summ["target"] or 0}
     res = {"events": events, "summary": summ, "setup": setup, "sides": {}, "fps": fps, "updated": time.time()}
-    write_json(d / "manual.json", {"setup": st, "points": pts, "confirmed": req.confirmed, "updated": time.time()})
+    hls = sorted(({"t0": round(float(h["t0"]), 2), "t1": round(float(h["t1"]), 2)} for h in req.highlights
+                  if isinstance(h.get("t0"), (int, float)) and isinstance(h.get("t1"), (int, float)) and h["t1"] - h["t0"] >= 0.3),
+                 key=lambda h: h["t0"])
+    write_json(d / "manual.json", {"setup": st, "points": pts, "highlights": hls, "confirmed": req.confirmed, "updated": time.time()})
     old = read_json(d / "result.json")
     if old and (old.get("setup") or {}).get("input") != "manual":   # AI 분석 결과는 따로 보관 (AI 로 돌아오면 되살림)
         write_json(d / "result_ai.json", old)
@@ -871,7 +876,33 @@ def _manual_result(d: Path, req: "ManualReq") -> dict:
 
 @app.get("/api/videos/{vid}/manual")
 def get_manual(vid: str):
-    return read_json(vdir(vid) / "manual.json") or {"setup": None, "points": [], "confirmed": False}
+    return read_json(vdir(vid) / "manual.json") or {"setup": None, "points": [], "highlights": [], "confirmed": False}
+
+
+@app.post("/api/videos/{vid}/highlight")
+def make_highlight(vid: str):
+    """직접 기록의 하이라이트 구간들을 점수판과 함께 잘라 이어 붙인 영상 (highlight.mp4)."""
+    d = vdir(vid)
+    m, res = read_json(d / "manual.json"), read_json(d / "result.json")
+    if not m or not m.get("highlights"):
+        raise HTTPException(400, "하이라이트 구간이 없어요. 점수 기록 화면에서 S(시작) · E(끝)로 골라 주세요")
+    if res is None:
+        raise HTTPException(404, "아직 기록이 없어요")
+    meta = read_json(d / "meta.json", {})
+    running = meta.get("jobs", {}).get("highlight")
+    if running in JOBS and JOBS[running].state in {"queued", "running"}:
+        return JOBS[running].to_dict()
+    job = Job("highlight", vid, ["하이라이트 영상 만들기"])
+
+    def fn(job: Job):
+        job.stage(0, 0.0, "준비 중")
+        tmp = d / "highlight.mp4.tmp.mp4"
+        render_highlight(str(source_path(d)), str(tmp), m["highlights"], res["events"], res["setup"],
+                         lambda p, msg: job.stage(0, p, msg), stop=job.stop)
+        tmp.replace(d / "highlight.mp4")
+        job.finish_stage(0, f"{len(m['highlights'])}개 구간")
+
+    return submit(job, fn, CPU_POOL).to_dict()
 
 
 @app.put("/api/videos/{vid}/manual")
@@ -1025,12 +1056,12 @@ def render(vid: str, req: RenderReq | None = None):
 def download(vid: str, name: str):
     d = vdir(vid)
     allowed = {"result.json": "application/json", "events.csv": "text/csv", "players.csv": "text/csv",
-               "match.json": "application/json", "overlay.mp4": "video/mp4", "public.mp4": "video/mp4"}
+               "match.json": "application/json", "overlay.mp4": "video/mp4", "public.mp4": "video/mp4", "highlight.mp4": "video/mp4"}
     if name not in allowed or not (d / name).exists():
         raise HTTPException(404, "파일이 없어요")
     meta = read_json(d / "meta.json", {})
     base = save_name(meta, vid, (read_json(d / "result.json", {}) or {}).get("setup") or (read_json(d / "match.json", {}) or {}).get("match") or {})
-    fn = f"{base}.mp4" if name == "overlay.mp4" else f"{base}_공개용.mp4" if name == "public.mp4" else f"{base}_{name}"
+    fn = f"{base}.mp4" if name == "overlay.mp4" else f"{base}_공개용.mp4" if name == "public.mp4" else f"{base}_하이라이트.mp4" if name == "highlight.mp4" else f"{base}_{name}"
     return FileResponse(d / name, media_type=allowed[name], filename=fn)
 
 
