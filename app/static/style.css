@@ -615,3 +615,27 @@ main.m-save{grid-template-columns:minmax(0,1fr) 380px;max-width:1180px}
 .up-mode .mc-ic{width:44px;height:44px;flex:0 0 44px;border-radius:12px}
 .up-mode b{display:block;font-size:15px} .up-mode b em{font-style:normal;font-size:11px;font-weight:700;background:var(--accent);color:var(--accent-ink);border-radius:999px;padding:1px 8px;margin-left:6px;vertical-align:2px}
 .up-mode span{color:var(--muted);font-size:13px}
+
+/* 방식 카드: 각자 색 (AI = 코트 초록 · 직접 기록 = 연두) */
+.mode-card.ai,.up-mode.ai{--mc:var(--court);--mc-ink:#fff;--mc-line:var(--court-lite)}
+.mode-card.man,.up-mode.man{--mc:var(--accent);--mc-ink:var(--accent-ink);--mc-line:var(--accent)}
+.mode-card.ai,.mode-card.man{overflow:visible;border-top:4px solid var(--mc-line);
+  background:linear-gradient(165deg,color-mix(in srgb,var(--mc-line) 13%,var(--panel)) 0%,var(--panel) 55%)}
+.mode-card.ai:hover,.mode-card.man:hover{border-color:var(--mc-line);border-top-width:4px}
+.mode-card.ai .mc-steps b,.mode-card.man .mc-steps b{background:var(--mc);color:var(--mc-ink)}
+.mode-card.ai .mc-tags span,.mode-card.man .mc-tags span{background:color-mix(in srgb,var(--mc-line) 20%,var(--panel));color:var(--ink)}
+.mode-card.ai .mc-go,.mode-card.man .mc-go{background:var(--mc);color:var(--mc-ink)}
+.mode-card.man .mc-go:hover{filter:brightness(1.04) saturate(1.1)}
+.mode-card .mc-top{padding-right:120px}
+.mc-badge{top:-14px}
+.mc-art{position:absolute;right:22px;top:20px;width:120px;height:82px;pointer-events:none}
+.mc-art .ct{fill:color-mix(in srgb,var(--court) 70%,var(--panel));stroke:color-mix(in srgb,#fff 55%,transparent);stroke-width:1.5}
+.mc-art .ln{fill:none;stroke:color-mix(in srgb,#fff 40%,transparent);stroke-width:1}
+.mc-art .tr{fill:none;stroke:var(--accent);stroke-width:2;stroke-dasharray:3 3}
+.mc-art .pA{fill:var(--teamA);stroke:#fff;stroke-width:1.5} .mc-art .pB{fill:var(--teamB);stroke:#fff;stroke-width:1.5}
+.mc-art.keys{display:flex;gap:10px;align-items:center;justify-content:flex-end}
+.mc-art.keys .k{width:50px;height:50px;border-radius:12px;display:grid;place-items:center;color:#fff;font:800 28px "Barlow Condensed",sans-serif;
+  border-bottom:5px solid rgba(0,0,0,.28);box-shadow:0 8px 18px rgba(0,0,0,.22)}
+.mc-art.keys .k.A{background:var(--teamA);transform:rotate(-8deg)} .mc-art.keys .k.B{background:var(--teamB);transform:rotate(7deg) translateY(10px)}
+@media (max-width:520px){.mc-art{display:none}.mode-card .mc-top{padding-right:0}}
+.up-mode.ai,.up-mode.man{border-left:4px solid var(--mc-line);background:linear-gradient(90deg,color-mix(in srgb,var(--mc-line) 12%,var(--panel)),var(--panel) 70%)}

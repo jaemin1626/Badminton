@@ -336,8 +336,8 @@ async function renderUpload(v) {
       <h1 class="display">영상만 올리면<span class="line2">점수는 저절로.</span></h1>
       <p class="lead">복식 경기 영상을 올리고, 점수를 셀 방법을 고르세요. 어느 쪽이든 마지막에 점수판이 합성된 영상을 받아요.</p>
       <div class="up-modes">
-        <div class="up-mode"><span class="mc-ic ai"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 12h18M12 4v16"/><circle cx="7.5" cy="8" r="1.4" fill="currentColor"/><circle cx="16.5" cy="16" r="1.4" fill="currentColor"/></svg></span><div><b>AI 자동 분석</b><span>코트와 선수만 알려 주면 서브를 찾아 점수를 셉니다</span></div></div>
-        <div class="up-mode"><span class="mc-ic man"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 13V5.5a1.5 1.5 0 0 1 3 0V12"/><path d="M11 11.5V4a1.5 1.5 0 0 1 3 0v7.5"/><path d="M14 11.5V6a1.5 1.5 0 0 1 3 0v8a6 6 0 0 1-6 6h-.5a6 6 0 0 1-4.6-2.2L3.5 14.6a1.6 1.6 0 0 1 2.4-2.1L8 14.5"/></svg></span><div><b>직접 기록 <em>설정 없이 바로</em></b><span>영상을 보며 득점할 때마다 <kbd>A</kbd> <kbd>B</kbd>만 누르면 끝</span></div></div>
+        <div class="up-mode ai"><span class="mc-ic ai"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 12h18M12 4v16"/><circle cx="7.5" cy="8" r="1.4" fill="currentColor"/><circle cx="16.5" cy="16" r="1.4" fill="currentColor"/></svg></span><div><b>AI 자동 분석</b><span>코트와 선수만 알려 주면 서브를 찾아 점수를 셉니다</span></div></div>
+        <div class="up-mode man"><span class="mc-ic man"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 13V5.5a1.5 1.5 0 0 1 3 0V12"/><path d="M11 11.5V4a1.5 1.5 0 0 1 3 0v7.5"/><path d="M14 11.5V6a1.5 1.5 0 0 1 3 0v8a6 6 0 0 1-6 6h-.5a6 6 0 0 1-4.6-2.2L3.5 14.6a1.6 1.6 0 0 1 2.4-2.1L8 14.5"/></svg></span><div><b>직접 기록 <em>설정 없이 바로</em></b><span>영상을 보며 득점할 때마다 <kbd>A</kbd> <kbd>B</kbd>만 누르면 끝</span></div></div>
       </div>
       <p class="hint-s">영상을 올리면 바로 고를 수 있어요 · 나중에 바꿔도 돼요</p>
       <div class="recent" id="recent"></div>
@@ -1655,14 +1655,14 @@ function renderChoose(v) {
     <div class="mp-head"><h1 class="display">점수를 어떻게 셀까요?</h1>
       <p>둘 다 마지막에 점수판이 합성된 영상을 만들어요. 나중에 다른 방식으로 바꿀 수도 있어요.</p></div>
     <div class="mp-grid">
-      <article class="card mode-card">
+      <article class="card mode-card ai"><svg class="mc-art" viewBox="0 0 140 96" aria-hidden="true"><path d="M34 8h72l22 80H12z" class="ct"/><path d="M23 48h94M70 8v80M30 22h80M18 72h104" class="ln"/><path d="M55 30 Q70 52 86 66" class="tr"/><circle cx="55" cy="28" r="5" class="pA"/><circle cx="84" cy="20" r="5" class="pA"/><circle cx="86" cy="66" r="6" class="pB"/><circle cx="48" cy="76" r="6" class="pB"/></svg>
         <div class="mc-top"><span class="mc-ic ai"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 12h18M12 4v16"/><circle cx="7.5" cy="8" r="1.4" fill="currentColor"/><circle cx="16.5" cy="16" r="1.4" fill="currentColor"/></svg></span>
           <div><h2>AI 자동 분석</h2><p>선수 움직임으로 서브를 찾아 점수를 셉니다</p></div></div>
         <ol class="mc-steps"><li><b>1</b>코트 꼭짓점과 선수 4명 지정</li><li><b>2</b>경기 설정</li><li><b>3</b>서버에서 분석 (10분 영상 약 5~8분)</li><li><b>4</b>틀린 서브만 고치고 저장</li></ol>
         <div class="mc-tags"><span>고정 카메라 영상</span><span>긴 경기 · 여러 영상</span></div>
         <button class="mc-go" id="pickAuto">${auto ? "AI 분석 이어서 하기" : "AI로 분석하기"}</button>
       </article>
-      <article class="card mode-card">
+      <article class="card mode-card man"><div class="mc-art keys" aria-hidden="true"><span class="k A">A</span><span class="k B">B</span></div>
         <span class="mc-badge">설정 없이 바로</span>
         <div class="mc-top"><span class="mc-ic man"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 13V5.5a1.5 1.5 0 0 1 3 0V12"/><path d="M11 11.5V4a1.5 1.5 0 0 1 3 0v7.5"/><path d="M14 11.5V6a1.5 1.5 0 0 1 3 0v8a6 6 0 0 1-6 6h-.5a6 6 0 0 1-4.6-2.2L3.5 14.6a1.6 1.6 0 0 1 2.4-2.1L8 14.5"/></svg></span>
           <div><h2>직접 기록</h2><p>영상을 보며 득점할 때마다 한 번씩 누르면 끝</p></div></div>
