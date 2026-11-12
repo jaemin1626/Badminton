@@ -1,6 +1,9 @@
-"""경기 상태 모델 1차 (실험): 선수 4명의 위치·속도·관절 시계열 → 프레임마다 '여기서 서브' 확률.
+"""경기 상태 모델 (실험): 선수 4명의 위치·속도·관절 시계열 → 프레임마다 경기 상태.
 
-지금은 영상 정답 라벨(서브 시각)만 있어서 상태 5개(대기/준비/서브/랠리/랠리 끝) 중 '서브'만 학습한다.
+--states 1 : '여기서 서브' 확률만 (서브 시각 라벨만 있을 때)
+--states 4 : 대기 / 준비 / 서브 / 랠리 네 가지 (랠리 끝 E 라벨로). 프레임 상태는 라벨에서 만든다:
+    서브 = 서브 시각 ± half, 준비 = 그 앞 READY 초, 랠리 = 서브 뒤 ~ 랠리 끝, 나머지 = 대기.
+  모델 출력을 Viterbi 로 '대기→준비→서브→랠리→대기' 순서만 되게 풀어 서브 시각·랠리 끝을 뽑는다.
 앞뒤 약 ±4초를 보는 TCN 이라, 랠리 도중 잠깐 멈춘 장면(가짜 서브)과 진짜 서브 준비를 앞뒤 흐름으로 구분하길 기대.
 
 검증: 영상 하나를 빼고 학습 → 뺀 영상에서
@@ -30,6 +33,9 @@ W, L, NET = 6.1, 13.4, 6.7
 FLIP = [0, 2, 1, 4, 3, 6, 5, 8, 7, 10, 9, 12, 11, 14, 13, 16, 15]   # COCO 좌우 바꾸기
 POS_HALF = 0.4      # s, 정답 서브 시각 ± 이만큼을 '서브' 프레임으로
 MATCH_TOL = 3.0     # s, 정답과 짝 허용
+READY = 2.0         # s, 서브 구간 앞 '준비'
+STATES = ["대기", "준비", "서브", "랠리"]
+WAIT, READY_S, SERVE, RALLY = range(4)
 
 
 # ---------------------------------------------------------------- 입력
@@ -91,10 +97,76 @@ def labels(t: np.ndarray, marks: list) -> np.ndarray:
     return y
 
 
+def labels4(t: np.ndarray, marks: list) -> np.ndarray:
+    """프레임 상태 (0 대기 · 1 준비 · 2 서브 · 3 랠리). 랠리 끝이 없는 서브는 다음 서브 1초 전까지(최대 8초)를 랠리로"""
+    y = np.zeros(len(t), np.int64)
+    ms = sorted(marks, key=lambda m: m["t"])
+    for i, m in enumerate(ms):
+        y[(t >= m["t"] - POS_HALF - READY) & (t < m["t"] - POS_HALF)] = READY_S
+    for i, m in enumerate(ms):
+        end = m.get("end")
+        if end is None:
+            nxt = ms[i + 1]["t"] - 1.0 if i + 1 < len(ms) else m["t"] + 8
+            end = min(m["t"] + 8, nxt)
+        y[(t > m["t"] + POS_HALF) & (t <= end)] = RALLY
+    for m in ms:
+        y[np.abs(t - m["t"]) <= POS_HALF] = SERVE
+    return y
+
+
+def viterbi(t: np.ndarray, P: np.ndarray, mins=(0.3, 0.3, 0.6, 1.0), switch=4.0):
+    """P [T,4] 상태 확률 → '대기→준비→서브→랠리→대기' 순서만 되는 상태 열. 상태마다 최소 길이(초).
+    상태 하나를 최소 길이만큼의 칸으로 늘려 (마지막 칸만 머무를 수 있음) 짧게 튀는 것을 막는다. switch = 상태 바꿀 때 벌점"""
+    dt = float(np.median(np.diff(t)))
+    lp = np.log(np.clip(P, 1e-6, 1))
+    n = [max(1, int(round(m / dt))) for m in mins]
+    sid = [k for k in range(4) for _ in range(n[k])]          # 칸 → 상태
+    first = np.cumsum([0] + n[:-1]); last = first + np.array(n) - 1
+    S_ = len(sid); T_ = len(t)
+    prev = np.full((T_, S_), -1, np.int32); score = np.full(S_, -np.inf)
+    score[first[WAIT]:last[WAIT] + 1] = lp[0, WAIT]; score[first[RALLY]:last[RALLY] + 1] = lp[0, RALLY]
+    e = lp[:, sid]
+    for i in range(1, T_):
+        new = np.full(S_, -np.inf); arg = np.full(S_, -1, np.int32)
+        for k in range(4):
+            a, b = first[k], last[k]
+            if b > a:                                         # 칸 안에서 다음 칸으로
+                new[a + 1:b + 1] = score[a:b]; arg[a + 1:b + 1] = np.arange(a, b)
+            stay = score[b]                                   # 마지막 칸에 머무름
+            if stay > new[b]:
+                new[b] = stay; arg[b] = b
+            pk = (k - 1) % 4                                  # 앞 상태 마지막 칸에서 들어옴
+            enter = score[last[pk]] - switch
+            if enter > new[a]:
+                new[a] = enter; arg[a] = last[pk]
+        score = new + e[i]; prev[i] = arg
+    st = np.zeros(T_, np.int32); cur = int(np.argmax(score))
+    for i in range(T_ - 1, -1, -1):
+        st[i] = sid[cur]; cur = prev[i, cur] if i else cur
+    return st
+
+
+def decode(t, st):
+    """상태 열 → 서브 시각(서브 구간 가운데)과 그 랠리 끝(뒤따르는 랠리 구간 끝)"""
+    out = []; i = 0; T_ = len(st)
+    while i < T_:
+        if st[i] != SERVE:
+            i += 1; continue
+        j = i
+        while j < T_ and st[j] == SERVE:
+            j += 1
+        k = j
+        while k < T_ and st[k] == RALLY:
+            k += 1
+        out.append({"t": float((t[i] + t[j - 1]) / 2), "end": float(t[k - 1]) if k > j else None})
+        i = k if k > j else j
+    return out
+
+
 # ---------------------------------------------------------------- 모델
 
 class TCN(nn.Module):
-    def __init__(self, fin: int, ch: int = 64, dil=(1, 2, 4, 8, 16, 32), drop: float = 0.2):
+    def __init__(self, fin: int, ch: int = 64, dil=(1, 2, 4, 8, 16, 32), drop: float = 0.2, k: int = 1):
         super().__init__()
         self.player = nn.Sequential(nn.Linear(fin, ch), nn.GELU(), nn.Dropout(drop), nn.Linear(ch, ch // 2), nn.GELU())
         self.inp = nn.Conv1d(4 * (ch // 2), ch, 1)
@@ -102,7 +174,8 @@ class TCN(nn.Module):
         for d in dil:
             self.blocks.append(nn.Sequential(nn.Conv1d(ch, ch, 3, padding=d, dilation=d), nn.BatchNorm1d(ch), nn.GELU(), nn.Dropout(drop),
                                              nn.Conv1d(ch, ch, 1)))
-        self.out = nn.Conv1d(ch, 1, 1)
+        self.k = k
+        self.out = nn.Conv1d(ch, k, 1)
 
     def forward(self, x):                      # x [B,T,4,F]
         B, Tn, P, Fn = x.shape
@@ -110,17 +183,23 @@ class TCN(nn.Module):
         z = self.inp(z)
         for b in self.blocks:
             z = z + b(z)
-        return self.out(z)[:, 0]               # [B,T] logit
+        o = self.out(z)
+        return o[:, 0] if self.k == 1 else o    # [B,T] logit · [B,K,T]
 
 
-def train(vids: list, dev, steps: int = 1500, crop: int = 600, seed: int = 0, player_drop: float = 0.15, ch: int = 64, drop: float = 0.2):
+def train(vids: list, dev, steps: int = 1500, crop: int = 600, seed: int = 0, player_drop: float = 0.15, ch: int = 64, drop: float = 0.2, k: int = 1):
     torch.manual_seed(seed); rng = np.random.default_rng(seed)
     fin = vids[0]["x"].shape[-1]
-    m = TCN(fin, ch=ch, drop=drop).to(dev)
+    m = TCN(fin, ch=ch, drop=drop, k=k).to(dev)
     opt = torch.optim.AdamW(m.parameters(), 2e-3, weight_decay=1e-2)
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, 2e-3, total_steps=steps)
-    pos = sum(v["y"].sum() for v in vids); tot = sum(len(v["y"]) for v in vids)
-    lossf = nn.BCEWithLogitsLoss(pos_weight=torch.tensor((tot - pos) / pos / 3, device=dev))
+    if k == 1:
+        pos = sum(v["y"].sum() for v in vids); tot = sum(len(v["y"]) for v in vids)
+        lossf = nn.BCEWithLogitsLoss(pos_weight=torch.tensor((tot - pos) / pos / 3, device=dev))
+    else:   # 드문 상태(서브·준비)에 무게: 빈도의 -1/2 제곱
+        cnt = np.bincount(np.concatenate([v["y"] for v in vids]), minlength=k).astype(np.float64)
+        wt = (cnt.sum() / np.maximum(cnt, 1)) ** 0.5; wt /= wt.mean()
+        lossf = nn.CrossEntropyLoss(weight=torch.tensor(wt, dtype=torch.float32, device=dev))
     m.train()
     for _ in range(steps):
         xb, yb = [], []
@@ -147,8 +226,10 @@ def train(vids: list, dev, steps: int = 1500, crop: int = 600, seed: int = 0, pl
 
 @torch.no_grad()
 def predict(m, x: np.ndarray, dev) -> np.ndarray:
-    p1 = torch.sigmoid(m(torch.tensor(x[None], device=dev)))[0].cpu().numpy()
-    p2 = torch.sigmoid(m(torch.tensor(flip_x(x)[None], device=dev)))[0].cpu().numpy()
+    """k=1: [T] 서브 확률 · k=4: [T,4] 상태 확률 (좌우 뒤집은 것과 평균)"""
+    f = (lambda o: torch.sigmoid(o)[0]) if m.k == 1 else (lambda o: torch.softmax(o, 1)[0].T)
+    p1 = f(m(torch.tensor(x[None], device=dev))).cpu().numpy()
+    p2 = f(m(torch.tensor(flip_x(x)[None], device=dev))).cpu().numpy()
     return (p1 + p2) / 2
 
 
@@ -187,8 +268,11 @@ def main():
     ap.add_argument("--ch", type=int, default=64)
     ap.add_argument("--drop", type=float, default=0.2)
     ap.add_argument("--half", type=float, default=POS_HALF)
+    ap.add_argument("--states", type=int, default=1, choices=(1, 4))
+    ap.add_argument("--ready", type=float, default=READY)
     a = ap.parse_args()
-    globals()["POS_HALF"] = a.half
+    globals()["POS_HALF"] = a.half; globals()["READY"] = a.ready
+    K = a.states
     dev = torch.device(a.gpu if torch.cuda.is_available() else "cpu")
     over = dict(s.split("=", 1) for s in a.tracks)
     data = T.build(over, ROOT / "data" / "video_train_cache.pkl", set(a.videos.split(",")))
@@ -196,23 +280,28 @@ def main():
     for v in data:
         tr = A.load_tracks(v["tr"])
         x, t = frame_feats(tr)
-        vids.append({"vid": v["vid"], "x": x, "t": t, "y": labels(t, v["marks"]), "marks": v["marks"], "cands": v["cands"],
+        vids.append({"vid": v["vid"], "x": x, "t": t, "y": labels(t, v["marks"]) if K == 1 else labels4(t, v["marks"]),
+                     "marks": v["marks"], "cands": v["cands"],
                      "pos": {r["k"] for r in v["rows"]}})
     print(f"입력 {vids[0]['x'].shape[-1]}개 특징 × 선수 4 · 영상 {len(vids)}", flush=True)
 
-    res = {}
+    res, full = {}, {}
     for v in vids:
         rest = [u for u in vids if u["vid"] != v["vid"]]
         ps = []
         for s in range(a.seeds):
             t0 = time.time()
-            m = train(rest, dev, a.steps, seed=s, ch=a.ch, drop=a.drop)
+            m = train(rest, dev, a.steps, seed=s, ch=a.ch, drop=a.drop, k=K)
             ps.append(predict(m, v["x"], dev))
         p = np.mean(ps, 0)
+        if K == 4:
+            full[v["vid"]] = p; p = p[:, SERVE]
         res[v["vid"]] = p
         print(f"  {v['vid']} 학습 {time.time() - t0:.0f}초/회", flush=True)
     if a.out:
-        np.savez(a.out, **res)
+        np.savez(a.out, **res, **{f"full_{k}": p for k, p in full.items()})
+    if K == 4:
+        eval_states(vids, full)
 
     # (a) 모델만으로 서브 찾기
     print("\n(a) 모델 봉우리 = 서브 (정답과 3초 안 짝) · 지금 규칙 = 서브 후보(예비·시도 빼고)")
@@ -242,6 +331,37 @@ def main():
     for lo, hi in ((0.1, 0.7), (0.15, 0.6)):
         sure = (sc < lo) | (sc >= hi)
         print(f"  확신 구간(<{lo} 또는 ≥{hi}): {sure.sum()}개 중 틀림 {(sure & ((sc >= hi) != yy)).sum()} · 애매 {(~sure).sum()}")
+
+
+def eval_states(vids, full):
+    """상태 4개: 프레임 정확도 · Viterbi 로 푼 서브 시각과 랠리 끝"""
+    print("\n(s) 상태 4개 · 프레임 맞힘 (정답 상태별 recall)")
+    conf = np.zeros((4, 4), int)
+    for v in vids:
+        pr = full[v["vid"]].argmax(1)
+        np.add.at(conf, (v["y"], pr), 1)
+    for k in range(4):
+        print(f"  {STATES[k]}: {conf[k, k] / max(1, conf[k].sum()):.1%}  (" + " · ".join(f"{STATES[j]} {conf[k, j]}" for j in range(4)) + ")")
+    print(f"  전체 {np.trace(conf) / conf.sum():.1%}")
+    for sw in (2.0, 4.0, 8.0):
+        tot = [0, 0, 0]; er = []; ends = []; eok = [0, 0]
+        for v in vids:
+            st = viterbi(v["t"], full[v["vid"]], switch=sw)
+            ev = decode(v["t"], st)
+            truth = [m_["t"] for m_ in v["marks"]]
+            tp, fp, fn, e_ = match(truth, [e["t"] for e in ev]); tot[0] += tp; tot[1] += fp; tot[2] += fn; er += e_
+            # 랠리 끝: 정답 서브와 짝지은 서브의 끝 비교
+            for m_ in v["marks"]:
+                if m_.get("end") is None:
+                    continue
+                c = [e for e in ev if abs(e["t"] - m_["t"]) <= MATCH_TOL and e["end"] is not None]
+                if not c:
+                    continue
+                e = min(c, key=lambda e: abs(e["t"] - m_["t"]))
+                d = e["end"] - m_["end"]; ends.append(d); eok[0] += abs(d) <= 1.0; eok[1] += abs(d) <= 2.0
+        ends = np.array(ends)
+        print(f"  Viterbi (벌점 {sw:.0f}) 서브 맞음 {tot[0]:3d} · 가짜 {tot[1]:3d} · 놓침 {tot[2]:3d} · 시각 오차 중앙 {np.median(np.abs(er)):.2f}초"
+              f" | 랠리 끝 {len(ends)}개: 오차 중앙 {np.median(np.abs(ends)):.2f}초 · 1초 안 {eok[0] / len(ends):.0%} · 2초 안 {eok[1] / len(ends):.0%}")
 
 
 if __name__ == "__main__":
