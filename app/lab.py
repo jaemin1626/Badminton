@@ -25,7 +25,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 from fastapi import APIRouter, HTTPException
-from fastapi.responses import FileResponse, HTMLResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 from pydantic import BaseModel, Field
 
 from . import analysis as A
@@ -48,7 +48,8 @@ def _foot_court(H, b):
 
 @router.get("/lab")
 def lab_page():
-    return FileResponse(STATIC / "lab" / "index.html")
+    """예전 실험 페이지 주소. 영상 정답 라벨(/label/video)로 넘긴다 (#영상/탭 은 브라우저가 그대로 붙여 감)"""
+    return RedirectResponse("/label/video", status_code=301)
 
 
 @router.get("/api/lab/{vid}")
@@ -844,7 +845,7 @@ def lab_truth_from_op(vid: str, req: FromOpReq):
     if not (L / "tracks.npz").exists():
         job = lab_track(vid)
     return {"marks": len(data["marks"]), "final": data["final"], "made_config": made_cfg, "tracking": bool(job),
-            "url": f"/lab#{vid}/truth"}
+            "url": f"/label/video#{vid}/truth"}
 
 
 @router.put("/api/lab/{vid}/truth")

@@ -245,9 +245,9 @@ function applyView() {
 async function loadLabCourt() {
   try {
     const c = (await api(`/api/lab/${S.vid}`)).config;
-    if (!c?.points?.length && !c?.lines?.length) { toast("실험 페이지에 저장된 코트 설정이 없어요", true); return; }
+    if (!c?.points?.length && !c?.lines?.length) { toast("라벨 데이터에 저장된 코트 설정이 없어요", true); return; }
     S.cpts = (c.points || []).map(q => ({ court: [...q.court], px: [...q.px] })); S.clines = (c.lines || []).map(l => ({ line: l.line.map(q => [...q]), px: l.px.map(q => [...q]) }));
-    S.pick = null; S.sel = null; toast(`실험 페이지 코트 설정을 불러왔어요 (점 ${S.cpts.length} · 라인 ${S.clines.length})`);
+    S.pick = null; S.sel = null; toast(`라벨 데이터의 코트 설정을 불러왔어요 (점 ${S.cpts.length} · 라인 ${S.clines.length})`);
     refit(true);
   } catch (e) { toast(e.message, true); }
 }
@@ -835,7 +835,7 @@ function renderPanel() {
       <div class="toggle-row">안쪽 점·라인도 고르기<button class="switch ${S.inner ? "on" : ""}" id="innerSw" role="switch" aria-checked="${S.inner}" aria-label="안쪽 점·라인도 고르기"></button></div>
       <div class="toggle-row">화면 밖 여백<div class="seg wide-seg" id="wideSeg">${["끔", "조금", "넓게", "아주 넓게"].map((x, i) => `<button data-v="${i}" class="${(+S.wide || 0) === i ? "on" : ""}">${x}</button>`).join("")}</div></div>
       <div class="toggle-row">코트 라인 미리보기<button class="switch ${S.showLines ? "on" : ""}" id="lineSw" role="switch" aria-checked="${S.showLines}" aria-label="코트 라인 미리보기"></button></div>
-      <div class="btn-row"><button class="icon-btn sm" id="labCourt" title="같은 영상의 실험 페이지 코트 설정(점·라인)을 가져와요">실험 페이지 코트 불러오기</button><button class="icon-btn sm" id="clearCourt">모두 지우기</button></div>
+      <div class="btn-row"><button class="icon-btn sm" id="labCourt" title="같은 영상의 라벨 데이터 코트 설정(점·라인)을 가져와요">라벨 코트 불러오기</button><button class="icon-btn sm" id="clearCourt">모두 지우기</button></div>
       <ul class="checks" style="margin-top:12px">
         <li class="${eq >= 8 ? "ok" : "bad"}"><i>${eq >= 8 ? "✓" : "!"}</i>점·라인 충분 (식 8개 이상)</li>
         ${(() => { const m = sidesMissing(); return `<li class="${m.length ? "bad" : "ok"}"><i>${m.length ? "!" : "✓"}</i>${m.length ? `바깥 네 면 중 안 정해짐: <b>${m.map(x => x.nm).join(", ")}</b> · 라인으로 찍어 주세요` : "바깥 네 면 모두 정해짐"}</li>`; })()}
@@ -1172,7 +1172,7 @@ function renderRPanel() {
     <p class="desc ev-hint">줄을 누르면 그 랠리 영상이 나와요. 득점 팀이 틀리면 바꾸고, 없던 랠리면 '득점 아님', 놓친 랠리는 '후보'에서 넣으세요</p>
     <ul class="evlist" id="evlist"></ul>
     <div class="btn-row"><button class="icon-btn sm" id="addServe">지금 시점에 서브 추가</button><button class="icon-btn sm" id="addPoint">마지막 랠리 승자 추가</button></div>
-    <button class="icon-btn" id="toLabel" style="width:100%;margin-top:10px" title="지금 남은 서브와 서브 팀, 최종 점수를 실험 페이지 정답 입력으로 보내요">실험 페이지 정답(라벨)으로 보내기</button>
+    <button class="icon-btn" id="toLabel" style="width:100%;margin-top:10px" title="지금 남은 서브와 서브 팀, 최종 점수를 영상 정답 라벨로 보내요">영상 정답 라벨로 보내기</button>
     <button class="cta" id="toSave" style="margin-top:10px">편집 끝 · 저장하러 가기</button>` : `
     <p class="desc">편집한 점수로 영상을 만들어요. 고칠 게 남았으면 <a href="#" id="toEdit">← 편집으로</a></p>
     <h3>대회 정보</h3>
@@ -1210,7 +1210,7 @@ function renderRPanel() {
       if (!confirm(`${e.message}. 지금 편집한 결과로 덮어쓸까요? (원래 정답은 따로 보관돼요)`)) return;
       try { r = await send(true); } catch (e2) { toast(e2.message, true); return; }
     }
-    toast(`정답 ${r.marks}개를 보냈어요${r.final ? ` · 최종 ${r.final.A}:${r.final.B}` : ""}${r.tracking ? " · 실험 페이지 추적을 시작했어요 (끝나면 정답 탭이 열려요)" : ""}`);
+    toast(`정답 ${r.marks}개를 보냈어요${r.final ? ` · 최종 ${r.final.A}:${r.final.B}` : ""}${r.tracking ? " · 추적을 시작했어요" : ""}`);
     window.open(r.url, "_blank");
   });
   $("#toEdit")?.addEventListener("click", ev => { ev.preventDefault(); go(6); });
