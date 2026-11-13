@@ -71,6 +71,9 @@ def videos(over: dict, only=None):
 def build(over: dict, cache: Path, only=None):
     key = {v: str(p) + f"@{p.stat().st_mtime}" for v, p in videos(over, only)}
     key["code"] = (ROOT / "app" / "analysis.py").stat().st_mtime
+    for v, _ in videos(over, only):   # 정답 라벨이 바뀌어도 다시 만듦
+        lp = M.DATA.parent / "labels" / f"{v}.json"
+        key["label:" + v] = lp.stat().st_mtime if lp.exists() else None
     if cache.exists():
         z = pickle.load(open(cache, "rb"))
         if z["key"] == key:
