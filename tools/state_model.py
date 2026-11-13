@@ -114,6 +114,15 @@ def labels4(t: np.ndarray, marks: list) -> np.ndarray:
     return y
 
 
+def side_labels(t: np.ndarray, marks: list) -> np.ndarray:
+    """프레임마다 서브하는 쪽 (1 가까운 쪽 · 0 먼 쪽 · -1 모름/해당 없음). 준비~서브 구간에만"""
+    y = np.full(len(t), -1, np.int64)
+    for m in marks:
+        if m.get("side") in ("near", "far"):
+            y[(t >= m["t"] - POS_HALF - READY) & (t <= m["t"] + POS_HALF)] = int(m["side"] == "near")
+    return y
+
+
 def viterbi(t: np.ndarray, P: np.ndarray, mins=(0.3, 0.3, 0.6, 1.0), switch=4.0):
     """P [T,4] 상태 확률 → '대기→준비→서브→랠리→대기' 순서만 되는 상태 열. 상태마다 최소 길이(초).
     상태 하나를 최소 길이만큼의 칸으로 늘려 (마지막 칸만 머무를 수 있음) 짧게 튀는 것을 막는다. switch = 상태 바꿀 때 벌점"""
@@ -187,10 +196,11 @@ class TCN(nn.Module):
         return o[:, 0] if self.k == 1 else o    # [B,T] logit · [B,K,T]
 
 
-def train(vids: list, dev, steps: int = 1500, crop: int = 600, seed: int = 0, player_drop: float = 0.15, ch: int = 64, drop: float = 0.2, k: int = 1):
+def train(vids: list, dev, steps: int = 1500, crop: int = 600, seed: int = 0, player_drop: float = 0.15, ch: int = 64, drop: float = 0.2, k: int = 1,
+          side: bool = False):
     torch.manual_seed(seed); rng = np.random.default_rng(seed)
     fin = vids[0]["x"].shape[-1]
-    m = TCN(fin, ch=ch, drop=drop, k=k).to(dev)
+    m = TCN(fin, ch=ch, drop=drop, k=k + side).to(dev); m.side = side; m.ks = k
     opt = torch.optim.AdamW(m.parameters(), 2e-3, weight_decay=1e-2)
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, 2e-3, total_steps=steps)
     if k == 1:
@@ -202,23 +212,33 @@ def train(vids: list, dev, steps: int = 1500, crop: int = 600, seed: int = 0, pl
         lossf = nn.CrossEntropyLoss(weight=torch.tensor(wt, dtype=torch.float32, device=dev))
     m.train()
     for _ in range(steps):
-        xb, yb = [], []
+        xb, yb, sb = [], [], []
         for _ in range(16):
             v = vids[rng.integers(len(vids))]
             s = rng.integers(0, max(1, len(v["y"]) - crop))
             x = v["x"][s:s + crop]; y = v["y"][s:s + crop]
+            if side:
+                sb.append(v["ys"][s:s + crop])
             if rng.random() < 0.5:
                 x = flip_x(x)
             if player_drop:
                 x = x.copy()
-                for k in range(4):     # 선수 일부 구간 안 보임 흉내
+                for pk in range(4):     # 선수 일부 구간 안 보임 흉내
                     if rng.random() < player_drop:
                         a = rng.integers(0, len(x)); b = a + rng.integers(15, 90)
-                        x[a:b, k] = 0
+                        x[a:b, pk] = 0
             xb.append(x); yb.append(y)
         n = min(len(y) for y in yb)
         xb = torch.tensor(np.stack([x[:n] for x in xb]), device=dev); yb = torch.tensor(np.stack([y[:n] for y in yb]), device=dev)
-        loss = lossf(m(xb), yb)
+        o = m(xb)
+        if side:   # 마지막 채널 = 서브하는 쪽 (가까운 쪽) logit, 라벨 있는 프레임만
+            sy = torch.tensor(np.stack([y[:n] for y in sb]), device=dev)
+            msk = sy >= 0
+            loss = lossf(o[:, :k], yb)
+            if msk.any():
+                loss = loss + nn.functional.binary_cross_entropy_with_logits(o[:, k][msk], sy[msk].float())
+        else:
+            loss = lossf(o, yb)
         opt.zero_grad(); loss.backward(); opt.step(); sched.step()
     m.eval()
     return m
@@ -227,7 +247,10 @@ def train(vids: list, dev, steps: int = 1500, crop: int = 600, seed: int = 0, pl
 @torch.no_grad()
 def predict(m, x: np.ndarray, dev) -> np.ndarray:
     """k=1: [T] 서브 확률 · k=4: [T,4] 상태 확률 (좌우 뒤집은 것과 평균)"""
-    f = (lambda o: torch.sigmoid(o)[0]) if m.k == 1 else (lambda o: torch.softmax(o, 1)[0].T)
+    if getattr(m, "side", False):   # [T,5] = 상태 4 + 서브하는 쪽이 가까운 쪽일 확률
+        f = lambda o: torch.cat([torch.softmax(o[:, :m.ks], 1)[0].T, torch.sigmoid(o[:, m.ks:])[0].T], 1)
+    else:
+        f = (lambda o: torch.sigmoid(o)[0]) if m.k == 1 else (lambda o: torch.softmax(o, 1)[0].T)
     p1 = f(m(torch.tensor(x[None], device=dev))).cpu().numpy()
     p2 = f(m(torch.tensor(flip_x(x)[None], device=dev))).cpu().numpy()
     return (p1 + p2) / 2
@@ -270,6 +293,7 @@ def main():
     ap.add_argument("--half", type=float, default=POS_HALF)
     ap.add_argument("--states", type=int, default=1, choices=(1, 4))
     ap.add_argument("--ready", type=float, default=READY)
+    ap.add_argument("--side", action="store_true", help="서브하는 쪽(먼/가까운) 채널도 학습 (--states 4)")
     a = ap.parse_args()
     globals()["POS_HALF"] = a.half; globals()["READY"] = a.ready
     K = a.states
@@ -281,27 +305,31 @@ def main():
         tr = A.load_tracks(v["tr"])
         x, t = frame_feats(tr)
         vids.append({"vid": v["vid"], "x": x, "t": t, "y": labels(t, v["marks"]) if K == 1 else labels4(t, v["marks"]),
-                     "marks": v["marks"], "cands": v["cands"],
+                     "ys": side_labels(t, v["marks"]), "marks": v["marks"], "cands": v["cands"],
                      "pos": {r["k"] for r in v["rows"]}})
     print(f"입력 {vids[0]['x'].shape[-1]}개 특징 × 선수 4 · 영상 {len(vids)}", flush=True)
 
-    res, full = {}, {}
+    res, full, sides = {}, {}, {}
     for v in vids:
         rest = [u for u in vids if u["vid"] != v["vid"]]
         ps = []
         for s in range(a.seeds):
             t0 = time.time()
-            m = train(rest, dev, a.steps, seed=s, ch=a.ch, drop=a.drop, k=K)
+            m = train(rest, dev, a.steps, seed=s, ch=a.ch, drop=a.drop, k=K, side=a.side)
             ps.append(predict(m, v["x"], dev))
         p = np.mean(ps, 0)
         if K == 4:
-            full[v["vid"]] = p; p = p[:, SERVE]
+            full[v["vid"]] = p[:, :4]; p = p[:, SERVE]
+            if a.side:
+                sides[v["vid"]] = np.mean(ps, 0)[:, 4]
         res[v["vid"]] = p
         print(f"  {v['vid']} 학습 {time.time() - t0:.0f}초/회", flush=True)
     if a.out:
-        np.savez(a.out, **res, **{f"full_{k}": p for k, p in full.items()})
+        np.savez(a.out, **res, **{f"full_{k}": p for k, p in full.items()}, **{f"side_{k}": p for k, p in sides.items()})
     if K == 4:
         eval_states(vids, full)
+    if sides:
+        eval_side(vids, sides)
 
     # (a) 모델만으로 서브 찾기
     print("\n(a) 모델 봉우리 = 서브 (정답과 3초 안 짝) · 지금 규칙 = 서브 후보(예비·시도 빼고)")
@@ -331,6 +359,21 @@ def main():
     for lo, hi in ((0.1, 0.7), (0.15, 0.6)):
         sure = (sc < lo) | (sc >= hi)
         print(f"  확신 구간(<{lo} 또는 ≥{hi}): {sure.sum()}개 중 틀림 {(sure & ((sc >= hi) != yy)).sum()} · 애매 {(~sure).sum()}")
+
+
+def eval_side(vids, sides):
+    """정답 서브마다 서브 시각 ±0.5초 평균 '가까운 쪽' 확률 → 쪽 맞힘 (규칙 판정 p_near_alg 와 비교)"""
+    ok = n = sure = sure_ok = 0
+    for v in vids:
+        for m_ in v["marks"]:
+            if m_.get("side") not in ("near", "far"):
+                continue
+            msk = np.abs(v["t"] - m_["t"]) <= 0.5
+            p = float(sides[v["vid"]][msk].mean()); n += 1
+            ok += (p >= 0.5) == (m_["side"] == "near")
+            if abs(p - 0.5) >= 0.3:
+                sure += 1; sure_ok += (p >= 0.5) == (m_["side"] == "near")
+    print(f"\n(d) 서브하는 쪽 (정답 서브 시각에서): {ok}/{n} 맞음 · 확신(≥0.8 또는 ≤0.2) {sure}개 중 {sure_ok} 맞음")
 
 
 def eval_states(vids, full):
