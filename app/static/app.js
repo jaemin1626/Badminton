@@ -1204,6 +1204,7 @@ function renderRPanel() {
       <div class="fin-row"><span class="nm" style="color:var(--teamA)">${nm("A")}</span><input type="number" id="finA" min="0" max="40" value="${st.final?.A ?? ""}" aria-label="${nm("A")} 최종 점수">
         <span>:</span><input type="number" id="finB" min="0" max="40" value="${st.final?.B ?? ""}" aria-label="${nm("B")} 최종 점수"><span class="nm" style="color:var(--teamB)">${nm("B")}</span>
         <button class="icon-btn sm" id="finFit">맞추기</button>${st.final ? `<button class="icon-btn sm" id="finClear">해제</button>` : ""}</div>
+      ${sm.unfrozen && !sm.final_failed ? `<p class="desc warn-t">최종 점수에 맞추려고, 직접 고치지 않은 줄을 다시 골랐어요. 고치지 않은 줄의 득점 팀이나 쓴 서브가 바뀌었을 수 있으니 확인해 주세요</p>` : ""}
       ${st.final && sm.final_failed ? `<p class="desc warn-t">넣은 최종 점수에 맞는 흐름을 못 찾았어요 (서브가 너무 적거나 점수가 다른 경기 것). 최종 점수 없이 계산한 결과예요</p>` : st.final ? `<p class="desc">${all.filter(e => e.skipped && !e.no_rally).length ? `가짜로 본 서브 ${all.filter(e => e.skipped && !e.no_rally).map(e => fmtTime(e.t)).join(", ")}를 빼고 맞췄어요. 틀렸으면 그 서브를 '서브 아님'이나 팀으로 직접 고치세요` : "그대로 맞았어요"}</p>` : ""}
     </div>
     <div class="fin-fit">

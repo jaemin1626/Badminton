@@ -647,6 +647,11 @@ def _rescore(d: Path, events: list, cfg: dict) -> dict:
             c["removed"] = True; c["_kept_out"] = True
         calc.append(c)
     scored, summary = A.score_events(calc, setup, sides)
+    if summary.get("final_failed") and any(c.get("_kept") or c.get("_kept_out") for c in calc):
+        # 고정(편집할 때 '그대로 두기')된 줄 때문에 최종 점수를 못 맞추면, 고정만 풀고 다시 맞춘다 (직접 고친 줄은 그대로)
+        _unfreeze(events)
+        scored, summary = A.score_events([dict(e) for e in events], setup, sides)
+        summary["unfrozen"] = True
     for e in scored:
         if e.pop("_kept", None):
             e.pop("override", None); e.pop("confirmed", None); e["auto"] = e.get("server")
