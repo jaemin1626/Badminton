@@ -23,7 +23,7 @@ const S = {
   cpts: [], clines: [], pick: null, sel: null, drag: null, fit: null, wide: false, inner: false, guide: null,
   people: [], detFrame: -1, detecting: false, assign: {}, activeTeam: "A", showPose: true,
   teams: { A: { name: "팀 A" }, B: { name: "팀 B" } },
-  fmt: { mode: "doubles", first: "A", scoreA: 0, scoreB: 0, target: 21, ours: "A", ours_row: "bottom", scoreboard: true, game: 1 },
+  fmt: { mode: "doubles", first: "A", scoreA: 0, scoreB: 0, target: 21, games_to_win: 1, ours: "A", ours_row: "bottom", scoreboard: true, game: 1 },
   suggest: null, config: null, job: null, renderJob: null, result: null, selEvent: null,
   pub: { exclude: [], scoreboard: true }, publicJob: null, players: null,
 };
