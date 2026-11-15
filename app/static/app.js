@@ -1186,7 +1186,7 @@ function renderRPanel() {
     </div>
     ${(() => { const n = suspects().length, c = r.summary.count || {}; return n || (c.extra ?? 0) !== 0 ? `<p class="desc rv-link">${c.extra > 0 ? `<b class="warn-t">${c.extra}개 더 셈</b> · ` : c.extra < 0 ? `<b class="warn-t">${-c.extra}개 덜 셈</b> · ` : ""}의심 서브 ${n}개 → <b>영상 아래 검토 칸</b>에서 고치세요</p>` : ""; })()}
     <div class="tabs seg ev-tabs" id="evFilter">${[["A", nm("A") + " 득점"], ["B", nm("B") + " 득점"], ["cand", "후보"], ["all", "전체"]].map(([k, l]) => `<button data-f="${k}" class="${(["A", "B", "cand", "all"].includes(S.evFilter) ? S.evFilter : "A") === k ? "on" : ""}">${l} <i></i></button>`).join("")}</div>
-    <p class="desc ev-hint">줄을 누르면 그 랠리 영상이 나와요. 득점 팀이 틀리면 바꾸고, 없던 랠리면 '득점 아님', 놓친 랠리는 '후보'에서 넣으세요</p>
+    <p class="desc ev-hint">시간은 랠리 시작 → 끝(다음 서브)이에요. 줄을 누르면 그 랠리 영상이 나와요. 득점 팀이 틀리면 바꾸고, 없던 랠리면 '득점 아님', 놓친 랠리는 '후보'에서 넣으세요</p>
     <ul class="evlist" id="evlist"></ul>
     <div class="btn-row"><button class="icon-btn sm" id="addServe">지금 시점에 서브 추가</button><button class="icon-btn sm" id="addPoint">마지막 랠리 승자 추가</button></div>
     <button class="icon-btn" id="toLabel" style="width:100%;margin-top:10px" title="지금 남은 서브와 서브 팀, 최종 점수를 영상 정답 라벨로 보내요">영상 정답 라벨로 보내기</button>
@@ -1374,9 +1374,9 @@ function renderEvList() {
       btns = `<button class="icon-btn sm" data-a="add" data-team="A">${nm("A")} 득점으로 넣기</button><button class="icon-btn sm" data-a="add" data-team="B">${nm("B")} 득점으로 넣기</button>`
         + (!e.removed ? `<button class="icon-btn sm" data-a="remove">아님</button>` : "");
     }
-    const flags = e.flags?.length && !e.removed && it.kind !== "cand" ? `<span class="ev-flag">${esc(e.flags.join(" · "))}</span>` : "";
+    const flags = e.flags?.length && !e.removed && it.kind !== "cand" ? `<span class="ev-flag">${it.kind === "point" ? `${fmtTime(e.t)} 서브: ` : ""}${esc(e.flags.join(" · "))}</span>` : "";
     return `<li class="ev-item ${e.id === S.selEvent && S.selKind === it.kind ? "cur" : ""} ${fix ? "fixed" : ""} ${it.kind === "cand" ? "cand" : ""}" data-id="${e.id}" data-kind="${it.kind}" data-rs="${it.rs ?? ""}" data-re="${it.re ?? ""}">
-      <span class="tm">${fmtTime(it.kind === "last" ? e.t : e.t)}${fix ? `<span class="fix-tag">✎ ${fix}</span>` : ""}</span>
+      <span class="tm">${it.kind === "point" ? `${fmtTime(it.rs)}<small class="to">→ ${fmtTime(it.re)}</small>` : it.kind === "last" ? `${fmtTime(it.rs)}<small class="to">→ 끝</small>` : fmtTime(e.t)}${fix ? `<span class="fix-tag">✎ ${fix}</span>` : ""}</span>
       <span class="who">${what}${flags}</span>${sc}
       <div class="acts"><button class="icon-btn sm" data-a="watch">▶ ${it.kind === "cand" ? "장면 보기" : it.kind === "start" ? "첫 서브 보기" : "이 랠리 보기"}</button>${btns}</div></li>`;
   }).join("");

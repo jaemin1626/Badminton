@@ -473,6 +473,7 @@ kbd{font:600 11px "Barlow Condensed","Noto Sans KR",sans-serif;border:1px solid 
 .ev-item.fixed{box-shadow:inset 3px 0 0 var(--accent)}
 .ev-item.fixed.flagged{box-shadow:inset 3px 0 0 var(--accent),inset 6px 0 0 var(--warn)}
 .ev-item .tm{display:flex;flex-direction:column;gap:2px}
+.ev-item .tm .to{font:600 12px "Barlow Condensed","Noto Sans KR",sans-serif;color:var(--muted);white-space:nowrap}
 .fix-tag{font:700 10px "Noto Sans KR",sans-serif;color:var(--accent-ink);background:var(--accent);border-radius:5px;padding:1px 5px;white-space:nowrap;text-decoration:none;display:inline-block}
 /* 검토 칸: 놓쳤을 수 있는 서브 */
 .spare{margin-top:12px;padding-top:10px;border-top:1px dashed var(--line)}
