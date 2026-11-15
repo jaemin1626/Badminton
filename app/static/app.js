@@ -383,7 +383,7 @@ async function renderRecent() {
   let list = [];
   try { list = await api("/api/videos"); } catch { return; }
   if (!list.length) { box.innerHTML = ""; return; }
-  box.innerHTML = `<h3>이어서 작업하기</h3><div class="recent-list">${list.slice(0, 5).map(m => `
+  box.innerHTML = `<h3>이어서 작업하기 <small class="cnt">${list.length}개</small></h3><div class="recent-list${list.length > 5 ? " scroll" : ""}">${list.map(m => `
     <div class="recent-item" data-id="${m.id}" role="button" tabindex="0">
       <img src="/api/videos/${m.id}/thumb" alt="" loading="lazy">
       <div style="min-width:0"><div class="t">${esc(m.name)}</div>

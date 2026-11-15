@@ -237,6 +237,8 @@ aside{display:flex;flex-direction:column;gap:14px;min-width:0}
 .recent{margin-top:22px}
 .recent h3{font-size:13px;color:var(--muted);font-weight:500;margin:0 0 8px}
 .recent-list{display:grid;gap:8px}
+.recent-list.scroll{max-height:404px;overflow-y:auto;padding-right:4px;overscroll-behavior:contain}
+#recent h3 .cnt,.recent h3 .cnt{font-weight:400;color:var(--muted,#8a9a90);font-size:.8em;margin-left:4px}
 .recent-item{display:grid;grid-template-columns:88px 1fr auto;gap:12px;align-items:center;padding:8px;border:1px solid var(--line);border-radius:12px;cursor:pointer;background:var(--panel);text-align:left;transition:.2s var(--ease)}
 .recent-item:hover{border-color:var(--court);transform:translateX(3px)}
 .recent-item img{width:88px;aspect-ratio:16/9;object-fit:cover;border-radius:8px;background:var(--bg2)}
