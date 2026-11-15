@@ -742,6 +742,13 @@ def result(vid: str):
     return res
 
 
+SAME_RALLY_S = 3.0   # s, 이미 센 득점과 이보다 가까운 시각은 같은 랠리 → 득점으로 더 넣지 않음
+
+
+def _mmss(t: float) -> str:
+    return f"{int(t // 60)}:{int(t % 60):02d}"
+
+
 class EventPatch(BaseModel):
     id: str | None = None
     action: str                     # set_server | clear | remove | restore | add_serve | add_point | confirm | unconfirm
@@ -802,6 +809,16 @@ def patch_events(vid: str, body: list[EventPatch]):
             evs.append(new); by[new["id"]] = new
         else:
             raise HTTPException(400, f"알 수 없는 action: {p.action}")
+    # 한 랠리는 한 번만: 이번에 넣거나 되살린 서브가 이미 센 득점과 SAME_RALLY_S 안이면 막는다
+    prev_live = {e.get("id") for e in res["events"] if not e.get("removed") and not e.get("skipped") and e.get("server")}
+    added = {p.id for p in body if p.action in ("restore", "set_server") and p.id and p.id not in prev_live}
+    added |= {e["id"] for e in evs if e["id"].startswith("m") and e["id"] not in {x.get("id") for x in res["events"]}}
+    live_t = [e["t"] for e in res["events"] if e.get("id") in prev_live and e.get("id") not in {p.id for p in body if p.action == "remove"}]
+    for e in evs:
+        if e["id"] in added and not e.get("removed"):
+            near = [t for t in live_t if abs(t - e["t"]) < SAME_RALLY_S]
+            if near:
+                raise HTTPException(409, f"같은 시간에 이미 득점이 있어요 ({_mmss(near[0])}). 한 랠리는 한 팀 득점만 될 수 있어요")
     # 수동 추가 이벤트는 manual 표시 유지
     for e in evs:
         if e["id"].startswith("m"):
