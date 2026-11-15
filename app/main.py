@@ -612,11 +612,46 @@ def fill_frames(events: list, fps) -> list:
     return events
 
 
+def _freeze(evs: list, prev: list, touched: set) -> None:
+    """편집 목록에서 하나를 고치면 나머지는 지금 보이는 대로 고정: 센 서브는 keep=서버 팀, 안 쓴 후보는 keep_out.
+    (예전엔 고칠 때마다 최종 점수에 맞추려고 손대지 않은 줄까지 바뀌었다.) 고친 이벤트는 고정하지 않는다."""
+    by = {e.get("id"): e for e in prev}
+    for e in evs:
+        p = by.get(e.get("id"))
+        if p is None or e.get("id") in touched or e.get("override") or e.get("removed") or e.get("kind") == "point":
+            continue
+        if p.get("server") and not p.get("skipped") and not p.get("removed"):
+            e["keep"] = p["server"]; e.pop("keep_out", None)
+        elif p.get("skipped") and not e.get("confirmed"):
+            e["keep_out"] = True; e.pop("keep", None)
+
+
+def _unfreeze(events: list) -> list:
+    """최종 점수·서브 팀 판단·첫 서브 시각을 바꾸면 고정을 풀고 다시 전체를 맞춘다"""
+    for e in events:
+        e.pop("keep", None); e.pop("keep_out", None)
+    return events
+
+
 def _rescore(d: Path, events: list, cfg: dict) -> dict:
     setup, sides = _setup_from(cfg)
     judge = setup.get("server_judge") if setup.get("server_judge") in SM.JUDGES else "algorithm"
     SM.apply(events, judge, lambda: A.load_tracks(d / "tracks.npz") if (d / "tracks.npz").exists() else None)
-    scored, summary = A.score_events(events, setup, sides)
+    # 고정(keep · keep_out)은 계산에서만 '팀 지정·확정' · '뺌'으로 쓰고, 화면에는 사람이 고친 것으로 보이지 않게 되돌린다
+    calc = []
+    for e in events:
+        c = dict(e)
+        if c.get("keep") and not c.get("override"):
+            c["override"] = c["keep"]; c["confirmed"] = True; c["_kept"] = True
+        if c.get("keep_out") and not c.get("removed"):
+            c["removed"] = True; c["_kept_out"] = True
+        calc.append(c)
+    scored, summary = A.score_events(calc, setup, sides)
+    for e in scored:
+        if e.pop("_kept", None):
+            e.pop("override", None); e.pop("confirmed", None); e["auto"] = e.get("server")
+        if e.pop("_kept_out", None):
+            e.pop("removed", None); e["skipped"] = True
     fill_frames(scored, cfg.get("fps"))
     summary["judge"] = judge
     res = {"events": scored, "summary": summary, "setup": setup, "sides": sides,
@@ -724,8 +759,10 @@ def patch_events(vid: str, body: list[EventPatch]):
         raise HTTPException(404, "아직 분석 결과가 없어요")
     keep = ("id", "t", "frame", "t_still", "frame_still", "box", "boxes", "p_near", "view", "seen", "front", "pos", "cues", "no_rally", "retry",
             "p_near_alg", "box_alg", "p_near_model", "model_server",   # 서브 팀 판단: 원래 알고리즘 값을 잃지 않게
-            "override", "removed", "kind", "winner", "look", "pre_rally", "confirmed", "manual", "rescued", "t_end", "last_won")
+            "override", "removed", "kind", "winner", "look", "pre_rally", "confirmed", "manual", "rescued", "t_end", "last_won",
+            "keep", "keep_out")
     evs = [{k: e[k] for k in keep if k in e} for e in res["events"]]
+    _freeze(evs, res["events"], {p.id for p in body if p.id})
     by = {e["id"]: e for e in evs}
     fps = cfg.get("fps") or 30
     for p in body:
@@ -793,7 +830,7 @@ def patch_final(vid: str, body: FinalReq):
             raise HTTPException(400, "점수가 이상해요")
         m["final"] = {"A": body.A, "B": body.B}
     write_json(d / "match.json", cfg)
-    return _rescore(d, res["events"], cfg)
+    return _rescore(d, _unfreeze(res["events"]), cfg)
 
 
 class JudgeReq(BaseModel):
@@ -814,7 +851,7 @@ def patch_judge(vid: str, body: JudgeReq):
         raise HTTPException(404, "아직 분석 결과가 없어요")
     cfg.setdefault("match", {})["server_judge"] = body.judge
     write_json(d / "match.json", cfg)
-    return _rescore(d, res["events"], cfg)
+    return _rescore(d, _unfreeze(res["events"]), cfg)
 
 
 class StartReq(BaseModel):
@@ -837,7 +874,7 @@ def patch_start(vid: str, body: StartReq):
             raise HTTPException(400, "시각이 이상해요")
         m["start_t"] = round(float(body.t), 2)
     write_json(d / "match.json", cfg)
-    return _rescore(d, res["events"], cfg)
+    return _rescore(d, _unfreeze(res["events"]), cfg)
 
 
 # ---------------------------------------------------------------- 직접 기록 (코트·선수 지정 없이 득점 시각만)
@@ -959,7 +996,7 @@ def rescore(vid: str):
     res = read_json(d / "result.json")
     if res is None or cfg is None:
         raise HTTPException(404, "아직 분석 결과가 없어요")
-    return _rescore(d, res["events"], cfg)
+    return _rescore(d, _unfreeze(res["events"]), cfg)
 
 
 @app.get("/api/videos/{vid}/tracks")
