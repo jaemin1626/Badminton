@@ -1159,6 +1159,7 @@ NO_RALLY_SKIP = 0.3  # 랠리 없는 서브 시도를 서브로 안 셀 때 감�
 NO_RALLY_USE = 2.0   # 랠리 없는 서브 시도를 서브(실수)로 셀 때 감점 (match1~5 로 맞춤)
 BOX_PX = 12.0        # 칸 판정 위치 오차 (픽셀). 0이면 끔(예전처럼 늘 같은 감점)
 SRV_BOX_W = 0.0      # 서버 쪽 칸 감점 비중 (0이면 리시버 쪽만)
+PAIR_D = 0.0         # m, 같은 쪽 두 사람의 네트 거리 차이가 이보다 작고 센터라인 양쪽이면 칸 판정을 그만큼 덜 믿음 (0 = 끔)
 ODD_REL = 0.3        # 이상한 박스(평소 키와 크게 다름)일 때 칸 판정 믿음 배율
 SKIP_COST = 4.0      # 최종 점수에 맞추려고 서브 하나를 '가짜'로 뺄 때 log-확률 감점 (짝/홀 어긋남 하나보다 크게)
 PARITY_PENALTY = 2.2   # 서브 위치가 점수 짝/홀과 다를 때 log-확률 감점
@@ -1205,7 +1206,26 @@ def _box_rel(ev: dict, side: str) -> float:
         r = math.erf(float(q["m"]) / (sig * math.sqrt(2)))   # = 2Φ(m/σ) − 1
     if q.get("odd"):
         r *= ODD_REL
+    r *= _pair_clear(ev, side)
     return max(0.0, min(1.0, r))
+
+
+def _pair_clear(ev: dict, side: str) -> float:
+    """같은 쪽 두 사람이 센터라인 양쪽에 나뉘어 서 있고 네트 거리 차이가 작으면, 앞사람이 서버·리시버라고 단정할 수 없다
+    (혼복: 서버 앞·옆에 팀원이 서고, 리시브 쪽도 둘이 거의 나란히 서기도 함). 네트 거리 차이 / PAIR_D (0~1). 같은 칸이면 1."""
+    if PAIR_D <= 0:
+        return 1.0
+    pos, front = ev.get("pos") or {}, (ev.get("front") or {}).get(side)
+    if front not in pos:
+        return 1.0
+    others = [k for k in pos if k.startswith(side) and k != front]
+    if not others:
+        return 1.0
+    a, b = pos[front], pos[others[0]]
+    if (a[0] - C.W / 2) * (b[0] - C.W / 2) >= 0:   # 같은 칸 쪽이면 누가 서버여도 칸은 같다
+        return 1.0
+    dd = abs(C.dist_to_net(b) - C.dist_to_net(a))
+    return min(1.0, dd / PAIR_D)
 
 
 def _state_key(m: "Match"):
