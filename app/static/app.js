@@ -1216,7 +1216,7 @@ function renderRPanel() {
       <button class="cta" id="pubBtn">${S.meta.has_public ? "공개용 영상 다시 만들기" : "공개용 영상 만들기"}</button>
       <a class="icon-btn pub-dl ${S.meta.has_public ? "" : "hidden"}" id="dlPublic" href="/api/videos/${S.vid}/download/public.mp4">공개용 영상 받기${S.meta.public ? ` · 머리 ${S.meta.public.masked_heads.toLocaleString()}개 가림` : ""}</a>
     </section>`}`;
-  $$("#evFilter button").forEach(b => b.onclick = () => { S.evFilter = b.dataset.f; renderRPanel(); });
+  $$("#evFilter button").forEach(b => b.onclick = () => { S.evFilter = b.dataset.f; S.pinEv = null; renderRPanel(); });
   $("#toSave")?.addEventListener("click", () => { S.review = null; go(7); });
   $("#toLabel")?.addEventListener("click", async () => {
     const send = overwrite => api(`/api/lab/${S.vid}/truth/from-op`, { method: "POST", json: { overwrite } });
@@ -1351,7 +1351,7 @@ function renderEvList() {
   const { items, cands } = pointItems();
   const f = ["A", "B", "cand", "all"].includes(S.evFilter) ? S.evFilter : "A";
   const list = f === "cand" ? cands : f === "all" ? [...items, ...cands].sort((x, y) => x.e.t - y.e.t || (x.kind === "last") - (y.kind === "last"))
-    : items.filter(it => it.team === f);
+    : items.filter(it => it.team === f || it.e.id === S.pinEv);   // 방금 고친 줄은 탭이 안 맞아도 그 자리에 남김
   // 탭 숫자
   const cnt = { A: items.filter(i => i.team === "A" && i.kind !== "start").length, B: items.filter(i => i.team === "B" && i.kind !== "start").length, cand: cands.length };
   $$("#evFilter button").forEach(b => { const c = cnt[b.dataset.f]; const sp = b.querySelector("i"); if (sp) sp.textContent = c ?? ""; });
@@ -1395,10 +1395,15 @@ function renderEvList() {
       const a = b.dataset.a, team = b.dataset.team;
       S.selEvent = id; S.selKind = kind;
       if (a === "watch") { watch(); return; }
+      S.pinEv = id;
       if (a === "set") await patch([{ id, action: "set_server", team }]);
       else if (a === "last") await patch([{ id, action: "set_last_won", team }]);
       else if (a === "remove") await patch([{ id, action: "remove" }]);
       else if (a === "add") await patch([...(ev.removed ? [{ id, action: "restore" }] : []), { id, action: "set_server", team }]);
+      // 바뀐 결과를 바로 알림: 그 랠리 득점 팀과 랠리 뒤 점수
+      const ne = S.result?.events.find(x => x.id === id);
+      if (ne && (a === "set" || a === "add") && ne.server && ne.score) toast(`${fmtTime(ne.t)}에 끝난 랠리 → ${nm(ne.server)} 득점 · 점수 ${ne.score.A}:${ne.score.B}`);
+      else if (ne && a === "last" && ne.score_after) toast(`마지막 랠리 → ${nm(ne.won)} 득점 · 최종 ${ne.score_after.A}:${ne.score_after.B}`);
     });
   });
 }
