@@ -33,8 +33,8 @@ const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-// 게임 규칙 버튼 값: 21점은 단판(games_to_win 1)과 3게임을 나눈다
-const ruleKey = f => +f.target === 21 ? (+f.games_to_win === 1 ? "21-1" : "21") : String(f.target ?? 25);
+// 게임 규칙 버튼 값: 늘 단판. 21 · 25 · 자유(0 = 점수 제한 없음)
+const ruleKey = f => +f.target > 0 ? String(+f.target) : "0";
 const parseMSS = str => { const q = String(str || "").trim().split(":").map(Number); return q.length && q.every(x => !isNaN(x)) && String(str).trim() ? q.reduce((a, b) => a * 60 + b, 0) : null; };
 const fmtTime = s => { s = Math.max(0, s || 0); const m = Math.floor(s / 60), r = Math.floor(s % 60); return `${m}:${String(r).padStart(2, "0")}`; };
 const fmtBytes = b => b > 1e9 ? (b / 1e9).toFixed(1) + "GB" : (b / 1e6).toFixed(0) + "MB";
@@ -935,7 +935,7 @@ function renderPanel() {
       <div class="field"><label>시작 게임</label>${seg("game", [[1, "1게임"], [2, "2게임"], [3, "3게임"]])}</div>
       <div class="field"><label>우리 팀</label>${seg("ours", [["A", T.A.name], ["B", T.B.name]])}</div>
       <div class="field"><label>스코어보드에서 우리 팀 줄</label>${seg("ours_row", [["top", "윗줄"], ["bottom", "아랫줄"]])}</div>
-      <div class="field"><label>게임 규칙</label><div class="seg" id="ruleSeg">${[["25", "25점 단판"], ["21-1", "21점 단판"], ["21", "21점 · 3게임"], ["15", "15점"]].map(([v, l]) => `<button data-v="${v}" class="${ruleKey(f) === v ? "on" : ""}">${l}</button>`).join("")}</div></div>
+      <div class="field"><label>게임 규칙</label><div class="seg" id="ruleSeg">${[["21", "21점"], ["25", "25점"], ["0", "자유"]].map(([v, l]) => `<button data-v="${v}" class="${ruleKey(f) === v ? "on" : ""}">${l}</button>`).join("")}</div></div>
       <div class="field"><label>코트 교대 시각</label><input class="sw-in" id="swIn" value="${esc((f.switch_manual || []).map(t => `${Math.floor(t / 60)}:${String(Math.round(t % 60)).padStart(2, "0")}`).join(", "))}" placeholder="비우면 자동 (선수 옷 색으로 찾음)" aria-label="코트 교대 시각, 비우면 자동"><p class="hint-s">자동이 틀렸을 때만 분:초로 적어요. 여러 번이면 쉼표 (예: 3:50, 12:10)</p></div>
       <div class="field"><label>첫 서브 시각 <small class="opt">알면 · 그 전 장면은 경기 전 준비로 봐요</small></label><input class="sw-in" id="stIn0" value="${f.start_t != null ? fmtTime(f.start_t) : ""}" placeholder="비우면 자동 (예: 0:14)" aria-label="첫 서브 시각 (분:초)"></div>
       <div class="toggle-row">스코어보드 미리보기<button class="switch ${f.scoreboard ? "on" : ""}" id="boardSw" role="switch" aria-checked="${f.scoreboard}" aria-label="스코어보드 미리보기"></button></div>
@@ -949,8 +949,7 @@ function renderPanel() {
     });
     $$("#ruleSeg button").forEach(b => b.onclick = () => {
       const v = b.dataset.v;
-      f.target = v === "21-1" ? 21 : +v;
-      if (v === "21-1") f.games_to_win = 1; else delete f.games_to_win;
+      f.target = +v; f.games_to_win = 1;
       renderPanel(); drawOverlay(); saveLocal();
     });
     $("#boardSw").onclick = () => { f.scoreboard = !f.scoreboard; renderPanel(); drawOverlay(); saveLocal(); };
@@ -1592,7 +1591,7 @@ function mGameOver(a, b, target) {
 }
 // 득점 목록 → 득점마다 표시 상태 + 요약 (경기 끝난 뒤 득점은 over_extra 로 셈)
 function manualPlay(st, points) {
-  const target = +st.target > 0 ? +st.target : null, gtw = +st.games_to_win || 1;
+  const target = +st.target > 0 ? +st.target : null, gtw = 1;   // 늘 단판
   let score = { A: +st.scoreA || 0, B: +st.scoreB || 0 }, game = +st.game || 1, server = st.first || "A", over = false, extra = 0, overAt = -1;
   const games = [], out = [];
   [...points].sort((a, b) => a.t - b.t).forEach((p, i) => {
@@ -1632,7 +1631,7 @@ function mCheck() {
   return null;
 }
 const mName = k => S.man.setup["name" + k] || "팀 " + k;
-const mRuleText = st => +st.target > 0 ? `${st.target}점 ${+st.games_to_win > 1 ? "3게임" : "단판"}` : "자유";
+const mRuleText = st => +st.target > 0 ? `${st.target}점 단판` : "자유";
 
 /* ---- 이동 ---- */
 async function goM(n) {
@@ -1733,12 +1732,11 @@ function renderMSetup(v) {
       <div class="field"><label>점수 규칙</label>
         <div class="seg big" id="mRule">${[["21", "<b>21</b>점"], ["25", "<b>25</b>점"], ["free", "자유"]].map(([val, l]) => `<button data-v="${val}" class="${ruleCur === val ? "on" : ""}">${l}</button>`).join("")}</div>
         ${free ? `<div class="m-free"><label for="mTarget">목표 점수</label><input type="number" id="mTarget" min="1" max="99" value="${+st.target > 0 ? +st.target : ""}" placeholder="비우면 제한 없음"><span>점</span></div>` : ""}
-        <div style="margin-top:6px">${seg("games_to_win", [[1, "단판"], [2, "3게임 (2선승)"]], +st.games_to_win || 1)}</div>
         <p class="hint-s">${+st.target === 25 ? "25점이면 바로 끝 (듀스 없음)" : +st.target > 0 ? `${+st.target - 1}:${+st.target - 1}부터는 2점 차${+st.target === 21 ? ", 30점이면 끝" : ""}` : "점수 제한 없이 기록해요"} · 저장할 때 최종 점수가 규칙에 맞는지 확인해 드려요</p></div>
       <div class="field"><label>첫 서브</label>${seg("first", [["A", esc(mName("A"))], ["B", esc(mName("B"))]], st.first)}</div>
       <details class="field more"${+st.scoreA || +st.scoreB ? " open" : ""}><summary>경기 중간부터 찍은 영상이면 · 시작 점수</summary>
         <div class="score-in">${sb("A", "scoreA")}<span class="vs">VS</span>${sb("B", "scoreB")}</div>
-        ${+st.games_to_win > 1 ? `<div style="margin-top:8px">${seg("game", [[1, "1게임"], [2, "2게임"], [3, "3게임"]], +st.game || 1)}</div>` : ""}</details>
+</details>
       <details class="field more"><summary>대회 · 종목 · 우리 팀</summary>
         ${titleFields(st)}
         <div class="field"><label>우리 팀</label>${seg("ours", [["A", esc(mName("A"))], ["B", esc(mName("B"))]], st.ours)}</div>

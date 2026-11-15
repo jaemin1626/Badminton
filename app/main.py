@@ -855,7 +855,7 @@ def manual_play(setup: dict, points: list) -> tuple[list, dict]:
     target = setup.get("target")
     target = int(target) if isinstance(target, (int, float)) and target > 0 else None
     rules = A.rules_for(target, setup) if target else None
-    gtw = int(setup.get("games_to_win") or (rules or {}).get("games_to_win") or 1)
+    gtw = 1   # 늘 단판
     score = {"A": int(setup.get("scoreA") or 0), "B": int(setup.get("scoreB") or 0)}
     game, games, server, over, extra = int(setup.get("game") or 1), [], setup.get("first") or "A", False, 0
     out = []

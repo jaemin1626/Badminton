@@ -915,22 +915,29 @@ def find_serves(tr: dict, mode: str = "doubles", params: Params = Params(), debu
 # ---------------------------------------------------------------- 3) 점수 상태머신
 # 게임 규칙. deuce=False면 target 점수를 먼저 내면 끝, True면 2점 차(최대 cap).
 # switch_at: 마지막 게임(단판이면 그 게임)에서 한쪽이 이 점수에 먼저 닿으면 코트 교대.
+# 경기는 늘 단판 (한 영상 = 한 게임). 예전 설정의 games_to_win 은 무시한다.
 RULES = {
-    21: dict(deuce=True, cap=30, games_to_win=2, switch_at=11),   # 21점 · 3판 2선승 · 3게임 11점 교대
-    15: dict(deuce=True, cap=21, games_to_win=2, switch_at=8),
+    21: dict(deuce=True, cap=30, games_to_win=1, switch_at=11),   # 21점 단판 · 20:20부터 2점 차 · 30점 끝 · 11점 교대
     25: dict(deuce=False, cap=25, games_to_win=1, switch_at=13),  # 25점 단판 · 듀스 없음 · 13점 교대
 }
+FREE = dict(deuce=False, cap=10 ** 6, games_to_win=1, switch_at=None)   # 자유: 점수 제한 없음 · 점수로 교대 안 함
 
 
-def rules_for(target: int, s: dict | None = None) -> dict:
-    r = dict(RULES.get(int(target), dict(deuce=True, cap=int(target) + 9, games_to_win=2, switch_at=(int(target) + 1) // 2)))
-    for k in r:   # 설정에서 바꿀 수 있게 (예: {"deuce": true})
+def rules_for(target, s: dict | None = None) -> dict:
+    t = int(target or 0)
+    if t <= 0:
+        return dict(FREE)
+    r = dict(RULES.get(t, dict(deuce=True, cap=t + 9, games_to_win=1, switch_at=(t + 1) // 2)))
+    for k in ("deuce", "cap", "switch_at"):   # 설정에서 바꿀 수 있게 (예: {"deuce": true})
         if s and s.get(k) is not None:
             r[k] = type(r[k])(s[k])
+    r["games_to_win"] = 1
     return r
 
 
-def game_over(a: int, b: int, target: int, rules: dict | None = None) -> bool:
+def game_over(a: int, b: int, target, rules: dict | None = None) -> bool:
+    if not target or int(target) <= 0:   # 자유
+        return False
     r = rules or rules_for(target)
     hi, lo = max(a, b), min(a, b)
     if not r["deuce"]:
@@ -942,7 +949,7 @@ class Match:
     """경기 상태. 팀 'A'/'B', 위치 'far'/'near'."""
 
     def __init__(self, s: dict, sides: dict):
-        self.target = int(s.get("target", 21))
+        self.target = int(s.get("target", 21) or 0)   # 0 = 자유
         self.rules = rules_for(self.target, s)
         self.games_to_win = self.rules["games_to_win"]
         self.score = {"A": int(s.get("scoreA", 0)), "B": int(s.get("scoreB", 0))}
@@ -980,7 +987,8 @@ class Match:
         a, b = self.score["A"], self.score["B"]
         # 마지막 게임(단판이면 그 게임) 중간 코트 교대: 21점 11점, 15점 8점, 25점 13점
         last_game = 2 * self.games_to_win - 1
-        if self.fixed_sw is None and self.game == last_game and not self.switched_mid and max(a, b) >= self.rules["switch_at"]:
+        if (self.fixed_sw is None and self.rules["switch_at"] and self.game == last_game and not self.switched_mid
+                and max(a, b) >= self.rules["switch_at"]):
             self._swap(); self.switched_mid = True
         if game_over(a, b, self.target, self.rules):
             self.games.append({"A": a, "B": b, "winner": winner})
@@ -1083,7 +1091,9 @@ def detect_switch(events: list, setup: dict, sides: dict) -> dict:
     man = setup.get("switch_manual")
     if isinstance(man, (list, tuple)) and len(man):
         return {"mode": "manual", "times": sorted(float(x) for x in man)}
-    rules = rules_for(int(setup.get("target", 21)), setup)
+    if setup.get("switch_auto") is False:   # 옷 색 교대가 점수와 안 맞아 버림 → 점수 규칙
+        return {"mode": "score"}
+    rules = rules_for(setup.get("target", 21), setup)
     evs = [e for e in sorted(events, key=lambda e: e["t"]) if not e.get("removed") and e.get("kind", "serve") == "serve" and e.get("look") is not None]
     if rules["games_to_win"] != 1 or len(evs) < 8:
         return {"mode": "score"}
@@ -1247,7 +1257,27 @@ def _state_key(m: "Match"):
             tuple((g["A"], g["B"]) for g in m.games))
 
 
+SWITCH_SCORE_TOL = 1   # 옷 색으로 찾은 교대 직후 서브 점수가 교대 점수(11·13 등)와 이만큼 넘게 다르면 버리고 점수 규칙으로
+
+
 def score_events(events: list, setup: dict, sides: dict):
+    """_score_events 결과에서 옷 색 자동 교대가 점수와 안 맞으면(예: 18:13 에 교대) 점수 규칙 교대로 다시 계산한다."""
+    out, summary = _score_events(events, setup, sides)
+    sw = summary.get("switch") or {}
+    if sw.get("mode") == "auto" and sw.get("times") and rules_for(setup.get("target", 21), setup)["switch_at"]:
+        rules = rules_for(setup.get("target", 21), setup)
+        t_sw = sw["times"][0]
+        nxt = [e for e in out if e["t"] > t_sw and not e.get("removed") and not e.get("skipped")
+               and e.get("kind", "serve") == "serve" and e.get("score")]
+        if nxt:
+            sc = nxt[0]["score"]
+            if abs(max(int(sc["A"]), int(sc["B"])) - rules["switch_at"]) > SWITCH_SCORE_TOL:
+                out, summary = _score_events(events, {**setup, "switch_auto": False}, sides)
+                summary["switch"] = {**(summary.get("switch") or {}), "rejected": {"time": t_sw, "score": sc, "ratio": sw.get("ratio")}}
+    return out, summary
+
+
+def _score_events(events: list, setup: dict, sides: dict):
     """events(시간순)에 점수를 매긴다.
 
     서버 팀 판단은 이벤트 하나씩이 아니라 경기 전체에서 가장 그럴듯한 흐름을 고른다(빔 서치).
