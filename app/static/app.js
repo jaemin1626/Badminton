@@ -1049,13 +1049,18 @@ function stopVideoLoop() { cancelAnimationFrame(rafId); rafId = null; clearTimeo
 function activeEvents() { return (S.result?.events || []).filter(e => !e.removed && e.server); }
 // 마지막 랠리(뒤에 서브 없음)가 끝난 때: 랠리 끝을 따로 찾지 않아 마지막 서브 + 8초 (영상 끝까지)
 const LAST_RALLY_S = 8;
-function lastRallyEnd(e) { return Math.min(S.meta?.duration || Infinity, e.t + LAST_RALLY_S); }
+function lastRallyEnd(e) { return Math.min(S.meta?.duration || Infinity, e.rally_end > e.t ? e.rally_end : e.t + LAST_RALLY_S); }
+// evs[k] 의 점수가 화면에 보이기 시작하는 때 = 직전 서브(evs[k-1])의 랠리가 끝난 때. 모르면 이번 서브 준비(정지 시작)
+function scoreAt(evs, k) {
+  const e = evs[k], pv = evs[k - 1], ts = e.t_still ?? e.t;
+  return pv && pv.rally_end > pv.t && pv.rally_end < ts ? pv.rally_end : ts;
+}
 function stateAt(t) {
   const st = S.result.setup;
   let s = { score: { A: +st.scoreA || 0, B: +st.scoreB || 0 }, server: st.first || "A", game: +st.game || 1, ev: null, prev: null };
   const evs = activeEvents();
-  for (const e of evs) {
-    if (e.t_still > t + 1e-3) break;
+  for (const [k, e] of evs.entries()) {
+    if (scoreAt(evs, k) > t + 1e-3) break;
     s = { score: e.score, server: e.server, game: e.game, ev: e, prev: s };
   }
   // 마지막 랠리 득점: 그 랠리가 끝난 뒤엔 최종 점수
@@ -1136,7 +1141,8 @@ function renderWorm() {
   const seg = { A: [], B: [] }; let game = +setup.game || 1; let cur = { A: [[0, +setup.scoreA || 0]], B: [[0, +setup.scoreB || 0]] };
   const flush = () => { for (const k of ["A", "B"]) seg[k].push(cur[k]); };
   let prev = { A: +setup.scoreA || 0, B: +setup.scoreB || 0 };
-  for (const e of evs) {
+  for (const [ki, e] of evs.entries()) {
+    const te = scoreAt(evs, ki);
     if (e.game !== game) {
       // 이전 게임 마지막 점수 (games 기록)
       const g = e.games?.[e.games.length - 1]; if (g) for (const k of ["A", "B"]) { cur[k].push([e.t_still, prev[k]], [e.t_still, g[k]]); }
@@ -1144,7 +1150,7 @@ function renderWorm() {
       const gt = el("text", { x: x(e.t_still) + 4, y: pt + 10, class: "axis" }, svgW); gt.textContent = `GAME ${e.game}`;
       game = e.game; cur = { A: [[e.t_still, 0]], B: [[e.t_still, 0]] }; prev = { A: 0, B: 0 };
     }
-    for (const k of ["A", "B"]) { cur[k].push([e.t_still, prev[k]], [e.t_still, e.score[k]]); }
+    for (const k of ["A", "B"]) { cur[k].push([te, prev[k]], [te, e.score[k]]); }
     prev = e.score;
   }
   const tFin = fin ? lastRallyEnd(lastEv) : null;
@@ -1157,7 +1163,7 @@ function renderWorm() {
     if (e.flags?.includes("경기 종료 후")) continue;
     const pv = k ? evs[k - 1] : null;   // 이 점 = pv 서브로 시작해 e 서브에서 끝난 랠리의 득점 (목록 줄 '시작 → 끝'과 같게)
     const g = el("g", { class: "ev" + (e.flags?.length ? " flag" : ""), tabindex: 0, role: "button", "aria-label": `${fmtTime(e.t)} ${e.server} 서브` }, svgW);
-    el("circle", { cx: x(e.t_still), cy: y(e.score[e.server]), r: 4.5, fill: `var(--team${e.server})` }, g);
+    el("circle", { cx: x(scoreAt(evs, k)), cy: y(e.score[e.server]), r: 4.5, fill: `var(--team${e.server})` }, g);
     const ti = el("title", {}, g); ti.textContent = pv
       ? `${fmtTime(pv.t)} → ${fmtTime(e.t)} 랠리 · ${e.server === "A" ? setup.nameA : setup.nameB} 득점 · ${e.score.A}:${e.score.B}`
       : `${fmtTime(e.t)} 경기 시작 · ${e.server === "A" ? setup.nameA : setup.nameB} 서브`;

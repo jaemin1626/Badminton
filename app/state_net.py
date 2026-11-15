@@ -130,8 +130,60 @@ def state_probs(tr: dict):
     return t, np.mean([predict(m, x, torch.device("cpu")) for m in ms], 0)
 
 
-def add_p_serve(tr: dict, cands: list, pad: float = 0.5) -> bool:
-    """서브 후보마다 p_serve = (정지 시작 − pad ~ 서브 시각·정지 끝 + pad) 안 '서브' 상태 확률 최대. 모델 없으면 False"""
+def viterbi(t: np.ndarray, P: np.ndarray, mins=(0.3, 0.3, 0.6, 1.0), switch=4.0):
+    """P [T,4] 상태 확률 → '대기→준비→서브→랠리→대기' 순서만 되는 상태 열. 상태마다 최소 길이(초).
+    상태 하나를 최소 길이만큼의 칸으로 늘려 (마지막 칸만 머무를 수 있음) 짧게 튀는 것을 막는다. switch = 상태 바꿀 때 벌점"""
+    dt = float(np.median(np.diff(t)))
+    lp = np.log(np.clip(P, 1e-6, 1))
+    n = [max(1, int(round(m / dt))) for m in mins]
+    sid = [k for k in range(4) for _ in range(n[k])]          # 칸 → 상태
+    first = np.cumsum([0] + n[:-1]); last = first + np.array(n) - 1
+    S_ = len(sid); T_ = len(t)
+    prev = np.full((T_, S_), -1, np.int32); score = np.full(S_, -np.inf)
+    score[first[WAIT]:last[WAIT] + 1] = lp[0, WAIT]; score[first[RALLY]:last[RALLY] + 1] = lp[0, RALLY]
+    e = lp[:, sid]
+    for i in range(1, T_):
+        new = np.full(S_, -np.inf); arg = np.full(S_, -1, np.int32)
+        for k in range(4):
+            a, b = first[k], last[k]
+            if b > a:                                         # 칸 안에서 다음 칸으로
+                new[a + 1:b + 1] = score[a:b]; arg[a + 1:b + 1] = np.arange(a, b)
+            stay = score[b]                                   # 마지막 칸에 머무름
+            if stay > new[b]:
+                new[b] = stay; arg[b] = b
+            pk = (k - 1) % 4                                  # 앞 상태 마지막 칸에서 들어옴
+            enter = score[last[pk]] - switch
+            if enter > new[a]:
+                new[a] = enter; arg[a] = last[pk]
+        score = new + e[i]; prev[i] = arg
+    st = np.zeros(T_, np.int32); cur = int(np.argmax(score))
+    for i in range(T_ - 1, -1, -1):
+        st[i] = sid[cur]; cur = prev[i, cur] if i else cur
+    return st
+
+
+def decode(t, st):
+    """상태 열 → 서브 시각(서브 구간 가운데)과 그 랠리 끝(뒤따르는 랠리 구간 끝)"""
+    out = []; i = 0; T_ = len(st)
+    while i < T_:
+        if st[i] != SERVE:
+            i += 1; continue
+        j = i
+        while j < T_ and st[j] == SERVE:
+            j += 1
+        k = j
+        while k < T_ and st[k] == RALLY:
+            k += 1
+        out.append({"t": float((t[i] + t[j - 1]) / 2), "end": float(t[k - 1]) if k > j else None})
+        i = k if k > j else j
+    return out
+
+
+def add_p_serve(tr: dict, cands: list, pad: float = 0.5, tol: float = 1.5) -> bool:
+    """서브 후보마다
+    p_serve   = (정지 시작 − pad ~ 서브 시각·정지 끝 + pad) 안 '서브' 상태 확률 최대
+    rally_end = 상태 열(Viterbi)에서 이 후보에 짝지은 서브 뒤 랠리가 끝난 시각 (점수를 랠리 끝에 올리는 데 씀)
+    모델 없으면 False"""
     r = state_probs(tr)
     if r is None:
         return False
@@ -141,4 +193,12 @@ def add_p_serve(tr: dict, cands: list, pad: float = 0.5) -> bool:
         lo, hi = c.get("t_still", c["t"]) - pad, max(c["t"], c.get("t_end", c["t"])) + pad
         m = (t >= lo) & (t <= hi)
         c["p_serve"] = round(float(ps[m].max()) if m.any() else 0.0, 3)
+    ev = decode(t, viterbi(t, P))
+    used = set()
+    for c in sorted(cands, key=lambda c: -c["p_serve"]):   # 확률 높은 후보부터 가까운 모델 서브와 1:1
+        lo, hi = c.get("t_still", c["t"]) - tol, max(c["t"], c.get("t_end", c["t"])) + tol
+        best = min((k for k, e in enumerate(ev) if k not in used and lo <= e["t"] <= hi and e["end"] is not None),
+                   key=lambda k: abs(ev[k]["t"] - c["t"]), default=None)
+        if best is not None:
+            used.add(best); c["rally_end"] = round(ev[best]["end"], 2)
     return True

@@ -28,7 +28,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT)); sys.path.insert(0, str(ROOT / "tools"))
 from app import analysis as A  # noqa: E402
 import video_train as T  # noqa: E402
-from app.state_net import TCN, flip_x, frame_feats, predict  # noqa: E402,F401  (운영과 같은 정의)
+from app.state_net import TCN, decode, flip_x, frame_feats, predict, viterbi  # noqa: E402,F401  (운영과 같은 정의)
 
 W, L, NET = 6.1, 13.4, 6.7
 FLIP = [0, 2, 1, 4, 3, 6, 5, 8, 7, 10, 9, 12, 11, 14, 13, 16, 15]   # COCO 좌우 바꾸기
@@ -76,55 +76,6 @@ def side_labels(t: np.ndarray, marks: list) -> np.ndarray:
         if m.get("side") in ("near", "far"):
             y[(t >= m["t"] - POS_HALF - READY) & (t <= m["t"] + POS_HALF)] = int(m["side"] == "near")
     return y
-
-
-def viterbi(t: np.ndarray, P: np.ndarray, mins=(0.3, 0.3, 0.6, 1.0), switch=4.0):
-    """P [T,4] 상태 확률 → '대기→준비→서브→랠리→대기' 순서만 되는 상태 열. 상태마다 최소 길이(초).
-    상태 하나를 최소 길이만큼의 칸으로 늘려 (마지막 칸만 머무를 수 있음) 짧게 튀는 것을 막는다. switch = 상태 바꿀 때 벌점"""
-    dt = float(np.median(np.diff(t)))
-    lp = np.log(np.clip(P, 1e-6, 1))
-    n = [max(1, int(round(m / dt))) for m in mins]
-    sid = [k for k in range(4) for _ in range(n[k])]          # 칸 → 상태
-    first = np.cumsum([0] + n[:-1]); last = first + np.array(n) - 1
-    S_ = len(sid); T_ = len(t)
-    prev = np.full((T_, S_), -1, np.int32); score = np.full(S_, -np.inf)
-    score[first[WAIT]:last[WAIT] + 1] = lp[0, WAIT]; score[first[RALLY]:last[RALLY] + 1] = lp[0, RALLY]
-    e = lp[:, sid]
-    for i in range(1, T_):
-        new = np.full(S_, -np.inf); arg = np.full(S_, -1, np.int32)
-        for k in range(4):
-            a, b = first[k], last[k]
-            if b > a:                                         # 칸 안에서 다음 칸으로
-                new[a + 1:b + 1] = score[a:b]; arg[a + 1:b + 1] = np.arange(a, b)
-            stay = score[b]                                   # 마지막 칸에 머무름
-            if stay > new[b]:
-                new[b] = stay; arg[b] = b
-            pk = (k - 1) % 4                                  # 앞 상태 마지막 칸에서 들어옴
-            enter = score[last[pk]] - switch
-            if enter > new[a]:
-                new[a] = enter; arg[a] = last[pk]
-        score = new + e[i]; prev[i] = arg
-    st = np.zeros(T_, np.int32); cur = int(np.argmax(score))
-    for i in range(T_ - 1, -1, -1):
-        st[i] = sid[cur]; cur = prev[i, cur] if i else cur
-    return st
-
-
-def decode(t, st):
-    """상태 열 → 서브 시각(서브 구간 가운데)과 그 랠리 끝(뒤따르는 랠리 구간 끝)"""
-    out = []; i = 0; T_ = len(st)
-    while i < T_:
-        if st[i] != SERVE:
-            i += 1; continue
-        j = i
-        while j < T_ and st[j] == SERVE:
-            j += 1
-        k = j
-        while k < T_ and st[k] == RALLY:
-            k += 1
-        out.append({"t": float((t[i] + t[j - 1]) / 2), "end": float(t[k - 1]) if k > j else None})
-        i = k if k > j else j
-    return out
 
 
 # ---------------------------------------------------------------- 모델

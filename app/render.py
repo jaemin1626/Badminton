@@ -89,6 +89,7 @@ def timeline_states(events: list, setup: dict):
     """프레임 → 표시 상태. 점수는 서브 준비(정지 시작) 시점에 바뀐다."""
     st = {"A": int(setup.get("scoreA", 0)), "B": int(setup.get("scoreB", 0))}
     keys, states = [0], [{"score": dict(st), "server": setup.get("first", "A"), "game": int(setup.get("game", 1) or 1), "changed": None}]
+    pv = None
     for ev in events:
         if ev.get("removed") or ev.get("server") is None:
             continue
@@ -97,20 +98,32 @@ def timeline_states(events: list, setup: dict):
         for t in ("A", "B"):
             if ev["score"][t] != prev["score"][t] and ev.get("game", 1) == prev["game"]:
                 changed = t
-        keys.append(int(ev.get("frame_still", ev["frame"])))
+        f_still = int(ev.get("frame_still", ev["frame"]))
+        # 점수는 직전 랠리가 끝난 때(rally_end) 바뀐다. 모르면 다음 서브 준비(정지 시작) 때
+        f_end = _end_frame(pv)
+        keys.append(f_end if f_end is not None and int(pv["frame"]) < f_end < f_still else f_still)
         states.append({"score": dict(ev["score"]), "server": ev["server"], "game": ev.get("game", 1), "changed": changed})
+        pv = ev
     # 마지막 랠리(뒤에 서브 없음) 득점: 마지막 서브 + LAST_RALLY_S 초부터 최종 점수 (app.js lastRallyEnd 와 같게)
     live = [e for e in events if not e.get("removed") and e.get("server") is not None]
     if live and live[-1].get("won") and live[-1].get("score_after") and live[-1].get("frame") is not None:
         last = live[-1]; fps = float(last["frame"]) / max(float(last["t"]), 1e-6) if last["t"] else 30.0
         sa = last["score_after"]
-        keys.append(int(last["frame"] + LAST_RALLY_S * fps))
+        f_end = _end_frame(last)
+        keys.append(f_end if f_end is not None and f_end > int(last["frame"]) else int(last["frame"] + LAST_RALLY_S * fps))
         states.append({"score": dict(sa), "server": last["won"], "game": last.get("game", 1),
                        "changed": last["won"] if sa[last["won"]] != last["score"][last["won"]] else None})
     return keys, states
 
 
 LAST_RALLY_S = 8.0
+
+
+def _end_frame(ev):
+    """서브 이벤트의 랠리 끝 프레임 (rally_end 초 × 그 이벤트의 fps). 모르면 None"""
+    if not ev or not ev.get("rally_end") or not ev.get("t") or ev.get("frame") is None:
+        return None
+    return int(round(float(ev["rally_end"]) * float(ev["frame"]) / float(ev["t"])))
 
 
 def title_text(setup: dict) -> str:
