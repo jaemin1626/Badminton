@@ -1105,8 +1105,8 @@ function loop() {
     lastStateKey = key;
     $("#flag").classList.toggle("show", !!(st.ev && st.ev.flags?.length));
     if (st.ev) $("#flag").textContent = st.ev.flags?.[0] || "";
-    markCurrent(st.ev?.id);
   }
+  markCurrent(t);
   if (S.review?.t != null && video && !video.paused && t > S.review.t + 3) seek(S.review.t - 3, true);
   const head = $("#wormHead");
   if (head && S._worm) { const x = S._worm.x(t); head.setAttribute("x1", x); head.setAttribute("x2", x); }
@@ -1163,7 +1163,7 @@ function renderWorm() {
     const g = el("g", { class: "ev", tabindex: 0, role: "button", "aria-label": `마지막 랠리 ${lastEv.won} 득점` }, svgW);
     el("circle", { cx: x(tFin), cy: y(fin[lastEv.won]), r: 4.5, fill: `var(--team${lastEv.won})` }, g);
     const ti = el("title", {}, g); ti.textContent = `마지막 랠리 · ${lastEv.won === "A" ? setup.nameA : setup.nameB} 득점 · ${fin.A}:${fin.B}`;
-    g.addEventListener("click", () => selectEvent(lastEv.id, true));
+    g.addEventListener("click", () => selectEvent(lastEv.id, true, "last"));
   }
   el("line", { id: "wormHead", x1: pl, x2: pl, y1: pt, y2: Ht - pb, class: "head" }, svgW);
   svgW.addEventListener("click", ev => { if (ev.target.closest(".ev")) return; const rc = svgW.getBoundingClientRect(); const t = (ev.clientX - rc.left) / rc.width * Wd; seek((t - pl) / (Wd - pl - pr) * dur); });
@@ -1422,7 +1422,7 @@ function renderEvList() {
         const to = a === "last" ? ne?.won : ne?.server;
         if (to && to !== S.evFilter) { S.evFilter = to; keepScroll(renderRPanel); }
         S.selEvent = id; S.selKind = a === "last" ? "last" : "point";
-        const li = $(`.ev-item[data-id="${id}"]`);
+        const li = rowOf(id, S.selKind);
         if (li) { $$(".ev-item").forEach(x => x.classList.toggle("cur", x === li)); li.scrollIntoView({ block: "center", behavior: "smooth" }); }
       }
       // 바뀐 결과를 바로 알림: 그 랠리 득점 팀과 랠리 뒤 점수
@@ -1571,15 +1571,23 @@ async function patch(body) {
     lastStateKey = null; renderWorm(); keepScroll(renderRPanel);
   } catch (e) { toast(e.message, true); }
 }
-function selectEvent(id, doSeek) {
-  S.selEvent = id; const e = S.result.events.find(x => x.id === id);
-  $$(".ev-item").forEach(li => li.classList.toggle("cur", li.dataset.id === id));
-  $(`.ev-item[data-id="${id}"]`)?.scrollIntoView({ block: "nearest" });
-  if (doSeek && e) seek(e.t_still - 1.0);
+function rowOf(id, kind) {
+  return (kind && $(`.ev-item[data-id="${id}"][data-kind="${kind}"]`)) || $(`.ev-item[data-id="${id}"]:not([data-kind="last"])`) || $(`.ev-item[data-id="${id}"]`);
 }
-function markCurrent(id) {
-  if (!id || id === S._curEv) return; S._curEv = id;
-  $$(".ev-item").forEach(li => li.style.outline = li.dataset.id === id ? "2px solid color-mix(in srgb,var(--accent) 60%,transparent)" : "");
+function selectEvent(id, doSeek, kind) {
+  S.selEvent = id; if (kind) S.selKind = kind; const e = S.result.events.find(x => x.id === id);
+  const li = rowOf(id, kind);
+  $$(".ev-item").forEach(x => x.classList.toggle("cur", x === li));
+  li?.scrollIntoView({ block: "nearest" });
+  if (doSeek && e) seek(kind === "last" ? e.t - 1.0 : e.t_still - 1.0);
+}
+function markCurrent(t) {
+  const rows = $$(".ev-item:not(.cand)");
+  const hit = rows.find(li => li.dataset.kind === "point" && +li.dataset.rs <= t && t < +li.dataset.re)
+    || rows.find(li => li.dataset.kind === "last" && +li.dataset.rs <= t);
+  const key = hit ? hit.dataset.id + hit.dataset.kind : null;
+  if (key === S._curEv) return; S._curEv = key;
+  rows.forEach(li => li.style.outline = li === hit ? "2px solid color-mix(in srgb,var(--accent) 60%,transparent)" : "");
 }
 
 /* 점수 합성 영상 */
