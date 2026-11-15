@@ -1153,11 +1153,14 @@ function renderWorm() {
   flush();
   for (const k of ["A", "B"]) for (const s of seg[k]) el("path", { d: "M" + s.map(([t, v]) => `${x(t).toFixed(1)},${y(v).toFixed(1)}`).join("L"), class: "path" + k }, svgW);
   // 이벤트 점 (경기가 끝난 뒤 서브는 점수에 안 들어가므로 점을 찍지 않음 · 목록과 같게)
-  for (const e of evs) {
+  for (const [k, e] of evs.entries()) {
     if (e.flags?.includes("경기 종료 후")) continue;
+    const pv = k ? evs[k - 1] : null;   // 이 점 = pv 서브로 시작해 e 서브에서 끝난 랠리의 득점 (목록 줄 '시작 → 끝'과 같게)
     const g = el("g", { class: "ev" + (e.flags?.length ? " flag" : ""), tabindex: 0, role: "button", "aria-label": `${fmtTime(e.t)} ${e.server} 서브` }, svgW);
     el("circle", { cx: x(e.t_still), cy: y(e.score[e.server]), r: 4.5, fill: `var(--team${e.server})` }, g);
-    const ti = el("title", {}, g); ti.textContent = `${fmtTime(e.t)} · ${e.server === "A" ? setup.nameA : setup.nameB} 서브 · ${e.score.A}:${e.score.B}`;
+    const ti = el("title", {}, g); ti.textContent = pv
+      ? `${fmtTime(pv.t)} → ${fmtTime(e.t)} 랠리 · ${e.server === "A" ? setup.nameA : setup.nameB} 득점 · ${e.score.A}:${e.score.B}`
+      : `${fmtTime(e.t)} 경기 시작 · ${e.server === "A" ? setup.nameA : setup.nameB} 서브`;
     g.addEventListener("click", () => selectEvent(e.id, true));
   }
   if (fin) {   // 마지막 랠리 득점 점
