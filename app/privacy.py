@@ -66,7 +66,10 @@ class HeadMasker:
         self.side_keys, self.side_vals = [0], [base]
         for e in result.get("events", []):
             if e.get("sides") and not e.get("removed"):
-                self.side_keys.append(int(e.get("frame_still", e["frame"])))
+                # 직접 넣은 첫 서브 시각(start_mark)은 frame 이 없다 → 시각 × fps
+                f = e.get("frame_still")
+                f = e.get("frame") if f is None else f
+                self.side_keys.append(int(f) if f is not None else int(round(float(e["t"]) * fps)))
                 self.side_vals.append(e["sides"])
         self.tr = tracks
         if tracks is not None:
