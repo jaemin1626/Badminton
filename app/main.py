@@ -601,11 +601,23 @@ def _setup_from(cfg: dict) -> tuple[dict, dict]:
     return m, sides
 
 
+def fill_frames(events: list, fps) -> list:
+    """프레임 번호가 빈 이벤트(직접 넣은 첫 서브 시각 start_mark 등)에 시각 × fps 로 채운다. 영상 만들기가 프레임으로 정렬한다."""
+    fps = float(fps or 30.0)
+    for e in events:
+        if e.get("frame") is None and e.get("t") is not None:
+            e["frame"] = int(round(float(e["t"]) * fps))
+        if "frame_still" in e and e["frame_still"] is None:
+            e["frame_still"] = e["frame"]
+    return events
+
+
 def _rescore(d: Path, events: list, cfg: dict) -> dict:
     setup, sides = _setup_from(cfg)
     judge = setup.get("server_judge") if setup.get("server_judge") in SM.JUDGES else "algorithm"
     SM.apply(events, judge, lambda: A.load_tracks(d / "tracks.npz") if (d / "tracks.npz").exists() else None)
     scored, summary = A.score_events(events, setup, sides)
+    fill_frames(scored, cfg.get("fps"))
     summary["judge"] = judge
     res = {"events": scored, "summary": summary, "setup": setup, "sides": sides,
            "fps": cfg.get("fps"), "updated": time.time()}
@@ -904,6 +916,8 @@ def make_highlight(vid: str):
     """직접 기록의 하이라이트 구간들을 점수판과 함께 잘라 이어 붙인 영상 (highlight.mp4)."""
     d = vdir(vid)
     m, res = read_json(d / "manual.json"), read_json(d / "result.json")
+    if res:
+        fill_frames(res.get("events") or [], res.get("fps"))
     if not m or not m.get("highlights"):
         raise HTTPException(400, "하이라이트 구간이 없어요. 점수 기록 화면에서 S(시작) · E(끝)로 골라 주세요")
     if res is None:
@@ -1044,6 +1058,7 @@ def render(vid: str, req: RenderReq | None = None):
     kind = "public" if req.mask else "render"
     name = "public.mp4" if req.mask else "overlay.mp4"
     meta = read_json(d / "meta.json", {})
+    fill_frames(res["events"], res.get("fps") or meta.get("fps"))
     running = meta.get("jobs", {}).get(kind)
     if running in JOBS and JOBS[running].state in {"queued", "running"}:
         return JOBS[running].to_dict()
