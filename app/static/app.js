@@ -1152,8 +1152,9 @@ function renderWorm() {
   for (const k of ["A", "B"]) { cur[k].push([dur, prev[k]]); }
   flush();
   for (const k of ["A", "B"]) for (const s of seg[k]) el("path", { d: "M" + s.map(([t, v]) => `${x(t).toFixed(1)},${y(v).toFixed(1)}`).join("L"), class: "path" + k }, svgW);
-  // 이벤트 점
+  // 이벤트 점 (경기가 끝난 뒤 서브는 점수에 안 들어가므로 점을 찍지 않음 · 목록과 같게)
   for (const e of evs) {
+    if (e.flags?.includes("경기 종료 후")) continue;
     const g = el("g", { class: "ev" + (e.flags?.length ? " flag" : ""), tabindex: 0, role: "button", "aria-label": `${fmtTime(e.t)} ${e.server} 서브` }, svgW);
     el("circle", { cx: x(e.t_still), cy: y(e.score[e.server]), r: 4.5, fill: `var(--team${e.server})` }, g);
     const ti = el("title", {}, g); ti.textContent = `${fmtTime(e.t)} · ${e.server === "A" ? setup.nameA : setup.nameB} 서브 · ${e.score.A}:${e.score.B}`;
