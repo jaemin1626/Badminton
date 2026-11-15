@@ -703,6 +703,13 @@ def analyze(vid: str):
         cands = A.find_serves(tr, cfg.get("match", {}).get("mode", "doubles"))
         job.stage(2, 0.7, "코트 교대 찾기 (옷 색)")
         A.serve_looks(str(source_path(d)), tr, cfg, cands)
+        # 경기 상태 모델: 서브 후보마다 진짜 서브일 확률(p_serve) → 점수 계산이 쓰기·빼기를 저울질 (가짜 서브 줄임)
+        job.stage(2, 0.9, "서브 장면 확인 (상태 모델)")
+        try:
+            from . import state_net as SN
+            SN.add_p_serve(tr, cands)
+        except Exception:   # noqa: BLE001  모델이 없거나 실패하면 예전처럼 규칙만
+            traceback.print_exc()
         for i, c in enumerate(cands):
             c["id"] = f"e{i:04d}"
         write_json(d / "serves_raw.json", cands)
@@ -767,7 +774,7 @@ def patch_events(vid: str, body: list[EventPatch]):
     keep = ("id", "t", "frame", "t_still", "frame_still", "box", "boxes", "p_near", "view", "seen", "front", "pos", "cues", "no_rally", "retry",
             "p_near_alg", "box_alg", "p_near_model", "model_server",   # 서브 팀 판단: 원래 알고리즘 값을 잃지 않게
             "override", "removed", "kind", "winner", "look", "pre_rally", "confirmed", "manual", "rescued", "t_end", "last_won",
-            "keep", "keep_out")
+            "keep", "keep_out", "p_serve")
     evs = [{k: e[k] for k in keep if k in e} for e in res["events"]]
     _freeze(evs, res["events"], {p.id for p in body if p.id})
     by = {e["id"]: e for e in evs}

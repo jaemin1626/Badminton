@@ -1175,6 +1175,8 @@ SRV_BOX_W = 0.3      # 서버 쪽 칸 감점 비중 (0이면 리시버 쪽만)
 ROLE_W: dict = {"rcv": ([0.579, 3.547, -4.392, 0.765, 0.627, -3.940], -1.164),
                  "srv": ([1.555, -5.424, 2.189, -0.191, 1.242, 1.174], -6.149)}
 ODD_REL = 0.3        # 이상한 박스(평소 키와 크게 다름)일 때 칸 판정 믿음 배율
+PS_W = 1.5          # 상태 모델 서브 확률(p_serve) 무게: 쓰면 PS_W·log p, 빼면 PS_W·log(1−p)
+PS_MIN = 0.02       # 확률을 이보다 작게는 안 씀 (한 후보가 흐름 전체를 막지 않게)
 SKIP_COST = 4.0      # 최종 점수에 맞추려고 서브 하나를 '가짜'로 뺄 때 log-확률 감점 (짝/홀 어긋남 하나보다 크게)
 PARITY_PENALTY = 2.2   # 서브 위치가 점수 짝/홀과 다를 때 log-확률 감점
 BEAM = 64
@@ -1309,16 +1311,19 @@ def _score_events(events: list, setup: dict, sides: dict):
         fin = None
     fin = {"A": int(fin["A"]), "B": int(fin["B"])} if fin else None
     # 예비 서브(긴 빈 구간에서 느슨하게 다시 찾은 것): 최종 점수가 있고 서브가 모자랄 때만 쓴다. 사람이 고른 것은 그대로
+    def soft(e):   # 상태 모델이 '진짜 서브일 확률'(p_serve)을 준 후보: 쓰기·빼기를 그 확률로 저울질 (최종 점수 없어도)
+        return e.get("p_serve") is not None and not e.get("override") and not e.get("confirmed") and e.get("kind", "serve") == "serve"
+
     def spare(e):
-        return e.get("rescued") and not e.get("override") and not e.get("confirmed")
+        return e.get("rescued") and not e.get("override") and not e.get("confirmed") and not soft(e)
 
     # 랠리 없는 서브 시도(서브 실수 후보): 최종 점수를 알 때만 맞춰 보고 쓴다. 안 써도 감점 거의 없음
     def weak(e):
-        return e.get("no_rally") and not e.get("override") and not e.get("confirmed")
+        return e.get("no_rally") and not e.get("override") and not e.get("confirmed") and not soft(e)
     n_main = sum(1 for e in evs if not e.get("removed") and e.get("kind", "serve") == "serve" and not spare(e) and not weak(e))
     use_spare = bool(fin) and (SPARE_ALWAYS or n_main < fin["A"] + fin["B"])
     active = [i for i, e in enumerate(evs) if not e.get("removed") and (use_spare or not spare(e)) and (fin or not weak(e))]
-    sw = detect_switch([e for e in evs if not spare(e) and not weak(e)], setup, sides)
+    sw = detect_switch([e for e in evs if not spare(e) and not weak(e) and (not soft(e) or e["p_serve"] >= 0.5)], setup, sides)
     setup = {**setup, "switch_times": sw.get("times")}
     width = BEAM * 4 if fin else BEAM
 
@@ -1354,12 +1359,14 @@ def _score_events(events: list, setup: dict, sides: dict):
                 teams = [ev.get("override") or m.server]
             else:
                 teams = [ev["override"]] if ev.get("override") else ["A", "B"]
-            if fin and kind == "serve" and not ev.get("override") and not ev.get("confirmed") and not ev.get("start_mark"):
+            if (fin or soft(ev)) and kind == "serve" and not ev.get("override") and not ev.get("confirmed") and not ev.get("start_mark"):
                 teams = teams + ["X"]
             for team in teams:
                 if team == "X":   # 이 서브는 가짜로 보고 건너뜀. 직전까지 랠리가 이어지던 정지면 덜 감점
                     l2 = lp - SKIP_COST + 3.0 * min(max((float(ev.get("pre_rally") or 0) - 0.3) / 0.3, 0.0), 1.0)
-                    if spare(ev):   # 예비 서브는 원래 안 세는 게 기본이라, 빼도 거의 감점 없음
+                    if soft(ev):
+                        l2 = lp + PS_W * math.log(max(1.0 - float(ev["p_serve"]), PS_MIN))
+                    elif spare(ev):   # 예비 서브는 원래 안 세는 게 기본이라, 빼도 거의 감점 없음
                         l2 = lp - RESCUE_SKIP
                     elif weak(ev):
                         l2 = lp - NO_RALLY_SKIP
@@ -1378,6 +1385,8 @@ def _score_events(events: list, setup: dict, sides: dict):
                     mm.started = True
                     mm.server = team
                     l2 = lp + (_ev_loglik(ev, mm, team) if not ev.get("override") else 0.0) - (NO_RALLY_USE if weak(ev) else 0.0)
+                    if soft(ev):
+                        l2 += PS_W * math.log(max(float(ev["p_serve"]), PS_MIN))
                 k = _state_key(mm) + ((len(ch),) if fin else ())
                 if not feasible(mm, left):
                     continue
