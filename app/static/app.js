@@ -1399,8 +1399,16 @@ function renderEvList() {
       else if (a === "last") await patch([{ id, action: "set_last_won", team }]);
       else if (a === "remove") await patch([{ id, action: "remove" }]);
       else if (a === "add") await patch([...(ev.removed ? [{ id, action: "restore" }] : []), { id, action: "set_server", team }]);
-      // 바뀐 결과를 바로 알림: 그 랠리 득점 팀과 랠리 뒤 점수
+      // 득점 팀을 바꾸면 그 팀 탭으로 따라가 방금 바꾼 줄을 가운데에 (한 랠리는 한 팀 탭에만 있으므로)
       const ne = S.result?.events.find(x => x.id === id);
+      if ((a === "set" || a === "add" || a === "last") && ["A", "B"].includes(S.evFilter)) {
+        const to = a === "last" ? ne?.won : ne?.server;
+        if (to && to !== S.evFilter) { S.evFilter = to; keepScroll(renderRPanel); }
+        S.selEvent = id; S.selKind = a === "last" ? "last" : "point";
+        const li = $(`.ev-item[data-id="${id}"]`);
+        if (li) { $$(".ev-item").forEach(x => x.classList.toggle("cur", x === li)); li.scrollIntoView({ block: "center", behavior: "smooth" }); }
+      }
+      // 바뀐 결과를 바로 알림: 그 랠리 득점 팀과 랠리 뒤 점수
       if (ne && (a === "set" || a === "add") && ne.server && ne.score) toast(`${fmtTime(ne.t)}에 끝난 랠리 → ${nm(ne.server)} 득점 · 점수 ${ne.score.A}:${ne.score.B}`);
       else if (ne && a === "last" && ne.score_after) toast(`마지막 랠리 → ${nm(ne.won)} 득점 · 최종 ${ne.score_after.A}:${ne.score_after.B}`);
     });
