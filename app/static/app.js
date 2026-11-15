@@ -1347,9 +1347,11 @@ function pollPublic() {
    탭: A팀 득점 · B팀 득점 · 후보(안 센 장면: 놓쳤을 수 있는 서브 · 최종 점수에 맞추려고 뺀 것 · 지운 것) · 전체 */
 function pointItems() {
   const r = S.result, live = r.events.filter(e => !e.removed && !e.skipped && e.server);
-  const items = live.map((e, k) => ({ e, kind: k === 0 ? "start" : "point", team: e.server, rs: k ? live[k - 1].t : null, re: e.t, score: e.score }));
+  const items = live.map((e, k) => ({ e, sv: k ? live[k - 1] : e, kind: k === 0 ? "start" : "point", team: e.server, rs: k ? live[k - 1].t : null, re: e.t, score: e.score }));
   const last = live[live.length - 1];
-  if (last && last.won) items.push({ e: last, kind: "last", team: last.won, rs: last.t, re: null, score: last.score_after });
+  if (last && last.won) items.push({ e: last, sv: last, kind: "last", team: last.won, rs: last.t, re: null, score: last.score_after });
+  // 첫 줄(경기 시작)은 첫 서브 경고를 다음 줄이 보여 주므로 비움
+  if (items[0]?.kind === "start") items[0].sv = null;
   const cands = r.events.filter(e => e.kind !== "point" && (e.removed || e.skipped))
     .map(e => ({ e, kind: "cand", team: null, rs: (e.t_still ?? e.t) - 2, re: e.t + 3 }));
   return { items, cands };
@@ -1376,7 +1378,10 @@ function renderEvList() {
   if (!list.length) { ul.innerHTML = `<li class="empty-state">${f === "cand" ? "안 센 후보 장면이 없어요" : "득점이 없어요"}</li>`; return; }
   ul.innerHTML = list.map(it => {
     const e = it.e, other = it.team === "A" ? "B" : "A";
-    const fix = e.removed ? "삭제" : e.override ? "팀 고침" : e.confirmed ? "확인" : e.manual ? "추가" : it.kind === "last" && e.last_won ? "팀 고침" : "";
+    // 같은 서브로 두 줄(그 서브까지의 랠리 · 그 서브로 시작한 마지막 랠리)이 생기므로 줄마다 자기 고침만 표시:
+    // 마지막 랠리 줄은 last_won(마지막 랠리 득점 팀)만, 나머지 줄은 서브 팀 고침·확인·추가·삭제만
+    const fix = it.kind === "last" ? (e.last_won ? "팀 고침" : "")
+      : e.removed ? "삭제" : e.override ? "팀 고침" : e.confirmed ? "확인" : e.manual ? "추가" : "";
     const sc = it.score ? `<span class="sc"><span style="color:var(--teamA)">${it.score.A}</span>:<span style="color:var(--teamB)">${it.score.B}</span></span>` : `<span class="sc"></span>`;
     let what, btns;
     if (it.kind === "start") {
@@ -1392,7 +1397,7 @@ function renderEvList() {
       btns = `<button class="icon-btn sm" data-a="add" data-team="A">${nm("A")} 득점으로 넣기</button><button class="icon-btn sm" data-a="add" data-team="B">${nm("B")} 득점으로 넣기</button>`
         + (!e.removed ? `<button class="icon-btn sm" data-a="remove">아님</button>` : "");
     }
-    const flags = e.flags?.length && !e.removed && it.kind !== "cand" ? `<span class="ev-flag">${it.kind === "point" ? `${fmtTime(e.t)} 서브: ` : ""}${esc(e.flags.join(" · "))}</span>` : "";
+    const sv = it.sv, flags = sv?.flags?.length && !sv.removed && it.kind !== "cand" ? `<span class="ev-flag">${fmtTime(sv.t)} 서브: ${esc(sv.flags.join(" · "))}</span>` : "";
     return `<li class="ev-item ${e.id === S.selEvent && S.selKind === it.kind ? "cur" : ""} ${fix ? "fixed" : ""} ${it.kind === "cand" ? "cand" : ""}" data-id="${e.id}" data-kind="${it.kind}" data-rs="${it.rs ?? ""}" data-re="${it.re ?? ""}">
       <span class="tm">${it.kind === "point" ? `${fmtTime(it.rs)}<small class="to">→ ${fmtTime(it.re)}</small>` : it.kind === "last" ? `${fmtTime(it.rs)}<small class="to">→ 끝</small>` : fmtTime(e.t)}${fix ? `<span class="fix-tag">✎ ${fix}</span>` : ""}</span>
       <span class="who">${what}${flags}</span>${sc}
