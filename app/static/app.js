@@ -1047,13 +1047,21 @@ let video, rafId, lastStateKey = null;
 function stopVideoLoop() { cancelAnimationFrame(rafId); rafId = null; clearTimeout(pollTimer); }
 
 function activeEvents() { return (S.result?.events || []).filter(e => !e.removed && e.server); }
+// 마지막 랠리(뒤에 서브 없음)가 끝난 때: 랠리 끝을 따로 찾지 않아 마지막 서브 + 8초 (영상 끝까지)
+const LAST_RALLY_S = 8;
+function lastRallyEnd(e) { return Math.min(S.meta?.duration || Infinity, e.t + LAST_RALLY_S); }
 function stateAt(t) {
   const st = S.result.setup;
   let s = { score: { A: +st.scoreA || 0, B: +st.scoreB || 0 }, server: st.first || "A", game: +st.game || 1, ev: null, prev: null };
-  for (const e of activeEvents()) {
+  const evs = activeEvents();
+  for (const e of evs) {
     if (e.t_still > t + 1e-3) break;
     s = { score: e.score, server: e.server, game: e.game, ev: e, prev: s };
   }
+  // 마지막 랠리 득점: 그 랠리가 끝난 뒤엔 최종 점수
+  const last = evs[evs.length - 1];
+  if (last && s.ev === last && last.won && last.score_after && t >= lastRallyEnd(last))
+    s = { score: last.score_after, server: last.won, game: last.game, ev: last, prev: s };
   return s;
 }
 function renderResult(v) {
@@ -1117,7 +1125,8 @@ function renderWorm() {
     <span class="leg">점을 누르면 그 서브 장면으로 이동해요</span></div><svg id="wormSvg" preserveAspectRatio="none"></svg>`;
   const svgW = $("#wormSvg"); const Wd = svgW.clientWidth || 800, Ht = 150, pl = 26, pr = 8, pt = 8, pb = 20;
   svgW.setAttribute("viewBox", `0 0 ${Wd} ${Ht}`); svgW.setAttribute("preserveAspectRatio", "none");
-  const top = Math.max(0, ...evs.map(e => Math.max(e.score.A, e.score.B)), +setup.scoreA || 0, +setup.scoreB || 0);
+  const lastEv = evs[evs.length - 1], fin = lastEv?.won && lastEv.score_after ? lastEv.score_after : null;
+  const top = Math.max(0, ...evs.map(e => Math.max(e.score.A, e.score.B)), +setup.scoreA || 0, +setup.scoreB || 0, fin ? Math.max(fin.A, fin.B) : 0);
   let maxS = Math.max(5, Math.ceil((top + 1) / 5) * 5);
   const x = t => pl + (Wd - pl - pr) * clamp(t / dur, 0, 1), y = s => Ht - pb - (Ht - pb - pt) * s / maxS;
   S._worm = { x };
@@ -1138,6 +1147,8 @@ function renderWorm() {
     for (const k of ["A", "B"]) { cur[k].push([e.t_still, prev[k]], [e.t_still, e.score[k]]); }
     prev = e.score;
   }
+  const tFin = fin ? lastRallyEnd(lastEv) : null;
+  if (fin) { for (const k of ["A", "B"]) cur[k].push([tFin, prev[k]], [tFin, fin[k]]); prev = fin; }
   for (const k of ["A", "B"]) { cur[k].push([dur, prev[k]]); }
   flush();
   for (const k of ["A", "B"]) for (const s of seg[k]) el("path", { d: "M" + s.map(([t, v]) => `${x(t).toFixed(1)},${y(v).toFixed(1)}`).join("L"), class: "path" + k }, svgW);
@@ -1147,6 +1158,12 @@ function renderWorm() {
     el("circle", { cx: x(e.t_still), cy: y(e.score[e.server]), r: 4.5, fill: `var(--team${e.server})` }, g);
     const ti = el("title", {}, g); ti.textContent = `${fmtTime(e.t)} · ${e.server === "A" ? setup.nameA : setup.nameB} 서브 · ${e.score.A}:${e.score.B}`;
     g.addEventListener("click", () => selectEvent(e.id, true));
+  }
+  if (fin) {   // 마지막 랠리 득점 점
+    const g = el("g", { class: "ev", tabindex: 0, role: "button", "aria-label": `마지막 랠리 ${lastEv.won} 득점` }, svgW);
+    el("circle", { cx: x(tFin), cy: y(fin[lastEv.won]), r: 4.5, fill: `var(--team${lastEv.won})` }, g);
+    const ti = el("title", {}, g); ti.textContent = `마지막 랠리 · ${lastEv.won === "A" ? setup.nameA : setup.nameB} 득점 · ${fin.A}:${fin.B}`;
+    g.addEventListener("click", () => selectEvent(lastEv.id, true));
   }
   el("line", { id: "wormHead", x1: pl, x2: pl, y1: pt, y2: Ht - pb, class: "head" }, svgW);
   svgW.addEventListener("click", ev => { if (ev.target.closest(".ev")) return; const rc = svgW.getBoundingClientRect(); const t = (ev.clientX - rc.left) / rc.width * Wd; seek((t - pl) / (Wd - pl - pr) * dur); });

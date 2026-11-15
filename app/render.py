@@ -99,7 +99,18 @@ def timeline_states(events: list, setup: dict):
                 changed = t
         keys.append(int(ev.get("frame_still", ev["frame"])))
         states.append({"score": dict(ev["score"]), "server": ev["server"], "game": ev.get("game", 1), "changed": changed})
+    # 마지막 랠리(뒤에 서브 없음) 득점: 마지막 서브 + LAST_RALLY_S 초부터 최종 점수 (app.js lastRallyEnd 와 같게)
+    live = [e for e in events if not e.get("removed") and e.get("server") is not None]
+    if live and live[-1].get("won") and live[-1].get("score_after") and live[-1].get("frame") is not None:
+        last = live[-1]; fps = float(last["frame"]) / max(float(last["t"]), 1e-6) if last["t"] else 30.0
+        sa = last["score_after"]
+        keys.append(int(last["frame"] + LAST_RALLY_S * fps))
+        states.append({"score": dict(sa), "server": last["won"], "game": last.get("game", 1),
+                       "changed": last["won"] if sa[last["won"]] != last["score"][last["won"]] else None})
     return keys, states
+
+
+LAST_RALLY_S = 8.0
 
 
 def title_text(setup: dict) -> str:
