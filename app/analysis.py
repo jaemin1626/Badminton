@@ -1158,16 +1158,43 @@ RESCUE_SKIP = 0.3    # 예비 서브를 쓰지 않을 때 감점 (작게: 모자
 NO_RALLY_SKIP = 0.3  # 랠리 없는 서브 시도를 서브로 안 셀 때 감점 (작게)
 NO_RALLY_USE = 2.0   # 랠리 없는 서브 시도를 서브(실수)로 셀 때 감점 (match1~5 로 맞춤)
 BOX_PX = 12.0        # 칸 판정 위치 오차 (픽셀). 0이면 끔(예전처럼 늘 같은 감점)
-SRV_BOX_W = 0.0      # 서버 쪽 칸 감점 비중 (0이면 리시버 쪽만)
-PAIR_D = 0.0         # m, 같은 쪽 두 사람의 네트 거리 차이가 이보다 작고 센터라인 양쪽이면 칸 판정을 그만큼 덜 믿음 (0 = 끔)
+SRV_BOX_W = 0.3      # 서버 쪽 칸 감점 비중 (0이면 리시버 쪽만)
+# 같은 쪽 두 사람이 다른 칸일 때 '앞사람(네트에 가까운 사람)이 그 역할'일 로지스틱 [가중치, 절편].
+# 재료 = [뒤−앞 네트 거리, 앞 센터라인 거리, 뒤 센터라인 거리, 앞 네트 거리, 뒤 네트 거리, 센터라인 거리 차] (m)
+# 정답 라벨 7개 영상(서브 순서 → 점수 짝/홀 → 실제 칸)으로 맞춤. None 이면 예전처럼 앞사람
+ROLE_W: dict = {"rcv": ([0.579, 3.547, -4.392, 0.765, 0.627, -3.940], -1.164),
+                 "srv": ([1.555, -5.424, 2.189, -0.191, 1.242, 1.174], -6.149)}
 ODD_REL = 0.3        # 이상한 박스(평소 키와 크게 다름)일 때 칸 판정 믿음 배율
 SKIP_COST = 4.0      # 최종 점수에 맞추려고 서브 하나를 '가짜'로 뺄 때 log-확률 감점 (짝/홀 어긋남 하나보다 크게)
 PARITY_PENALTY = 2.2   # 서브 위치가 점수 짝/홀과 다를 때 log-확률 감점
 BEAM = 64
 
 
+def _role_pick(ev: dict, side: str, role: str):
+    """side 쪽 두 사람 중 누가 role(srv 서버 · rcv 리시버)인지 → (칸, 확신 0~1, 센터라인 거리 m) 또는 None(예전 방식).
+    두 사람이 같은 칸이면 그 칸·확신 1. 다른 칸이면 ROLE_W 로지스틱(네트 거리·센터라인 거리)으로 앞사람이 그 역할일 확률.
+    혼복처럼 서버 앞·옆에 팀원이 서거나, 리시브 쪽 팀원이 T 근처에 서면 '앞사람 = 서버·리시버'가 틀린다."""
+    w = ROLE_W.get(role)
+    pos = ev.get("pos") or {}
+    pl = [p for k, p in pos.items() if k.startswith(side)]
+    if w is None or len(pl) != 2:
+        return None
+    a, b = sorted(pl, key=C.dist_to_net)          # a = 네트에 가까운 사람
+    ba, bb = C.service_box(side, a), C.service_box(side, b)
+    xa, xb = abs(a[0] - C.W / 2), abs(b[0] - C.W / 2)
+    if ba == bb:
+        return ba, 1.0, max(xa, xb)
+    da, db = C.dist_to_net(a), C.dist_to_net(b)
+    z = float(np.dot(w[0], [db - da, xa, xb, da, db, abs(xa - xb)]) + w[1])
+    p = 1 / (1 + math.exp(-max(min(z, 30), -30)))
+    return (ba, 2 * p - 1, xa) if p >= 0.5 else (bb, 1 - 2 * p, xb)
+
+
 def _ev_box(ev: dict, side: str):
-    """서버가 side 쪽일 때 관측한 서브 위치 = 리시버(반대쪽 앞사람) 판정. 옛 이벤트는 box 하나."""
+    """서버가 side 쪽일 때 관측한 서브 위치 = 리시버(반대쪽) 판정. 옛 이벤트는 box 하나."""
+    r = _role_pick(ev, "far" if side == "near" else "near", "rcv")
+    if r is not None:
+        return r[0]
     bx = ev.get("boxes")
     if bx:
         return bx.get("far" if side == "near" else "near")
@@ -1185,47 +1212,34 @@ def _ev_loglik(ev: dict, mm: "Match", team: str) -> float:
     rcv = "far" if side == "near" else "near"
     ob = _ev_box(ev, side)
     if ob not in (None, exp):
-        lp -= PARITY_PENALTY * (1.0 if view >= 0.6 else 0.5) * _box_rel(ev, rcv)
+        lp -= PARITY_PENALTY * (1.0 if view >= 0.6 else 0.5) * _box_rel(ev, rcv, "rcv")
     # 서버 쪽 칸도 (서버는 짝/홀 칸에 선다). 혼복 등에서 서버가 센터라인 근처에 서는 일이 많아 약하게
     if SRV_BOX_W > 0:
-        sb = (ev.get("boxes") or {}).get(side)
+        r = _role_pick(ev, side, "srv")
+        sb = r[0] if r is not None else (ev.get("boxes") or {}).get(side)
         if sb is not None and sb != exp:
-            lp -= PARITY_PENALTY * SRV_BOX_W * (1.0 if view >= 0.6 else 0.5) * _box_rel(ev, side)
+            lp -= PARITY_PENALTY * SRV_BOX_W * (1.0 if view >= 0.6 else 0.5) * _box_rel(ev, side, "srv")
     return lp
 
 
-def _box_rel(ev: dict, side: str) -> float:
-    """그 쪽 앞사람 칸 판정을 믿을 정도 (0~1). 센터라인에 붙어 있을수록, 화면에서 작을수록(멀수록) 낮다.
-    위치 오차(m) ≈ BOX_PX 픽셀 × (키 1.7 m / 박스 키 px). 이상한 박스면 크게 낮춘다. 재료가 없으면(예전 결과) 1."""
+def _box_rel(ev: dict, side: str, role: str = "rcv") -> float:
+    """그 쪽 서버·리시버 칸 판정을 믿을 정도 (0~1). 센터라인에 붙어 있을수록, 화면에서 작을수록(멀수록) 낮다.
+    위치 오차(m) ≈ BOX_PX 픽셀 × (키 1.7 m / 박스 키 px). 이상한 박스면 크게 낮춘다. 재료가 없으면(예전 결과) 1.
+    두 사람 중 누가 그 역할인지 애매하면(_role_pick 확신) 그만큼 더 낮춘다."""
     q = ((ev.get("cues") or {}).get("boxq") or {}).get(side)
-    if not q or BOX_PX <= 0:
+    pk = _role_pick(ev, side, role)
+    if (not q and pk is None) or BOX_PX <= 0:
         return 1.0
     r = 1.0
-    if q.get("h"):
+    m = pk[2] if pk is not None else (float(q["m"]) if q else None)
+    if q and q.get("h") and m is not None:
         sig = BOX_PX * 1.7 / max(float(q["h"]), 1.0)
-        r = math.erf(float(q["m"]) / (sig * math.sqrt(2)))   # = 2Φ(m/σ) − 1
-    if q.get("odd"):
+        r = math.erf(m / (sig * math.sqrt(2)))   # = 2Φ(m/σ) − 1
+    if q and q.get("odd"):
         r *= ODD_REL
-    r *= _pair_clear(ev, side)
+    if pk is not None:
+        r *= pk[1]
     return max(0.0, min(1.0, r))
-
-
-def _pair_clear(ev: dict, side: str) -> float:
-    """같은 쪽 두 사람이 센터라인 양쪽에 나뉘어 서 있고 네트 거리 차이가 작으면, 앞사람이 서버·리시버라고 단정할 수 없다
-    (혼복: 서버 앞·옆에 팀원이 서고, 리시브 쪽도 둘이 거의 나란히 서기도 함). 네트 거리 차이 / PAIR_D (0~1). 같은 칸이면 1."""
-    if PAIR_D <= 0:
-        return 1.0
-    pos, front = ev.get("pos") or {}, (ev.get("front") or {}).get(side)
-    if front not in pos:
-        return 1.0
-    others = [k for k in pos if k.startswith(side) and k != front]
-    if not others:
-        return 1.0
-    a, b = pos[front], pos[others[0]]
-    if (a[0] - C.W / 2) * (b[0] - C.W / 2) >= 0:   # 같은 칸 쪽이면 누가 서버여도 칸은 같다
-        return 1.0
-    dd = abs(C.dist_to_net(b) - C.dist_to_net(a))
-    return min(1.0, dd / PAIR_D)
 
 
 def _state_key(m: "Match"):
