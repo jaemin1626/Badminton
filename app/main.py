@@ -448,6 +448,26 @@ def detect(vid: str, req: DetectReq):
     return {"frame": req.frame, "people": _detect(img, H)}
 
 
+class CourtAutoReq(BaseModel):
+    frame: int
+
+
+@app.post("/api/videos/{vid}/court/auto")
+def court_auto(vid: str, req: CourtAutoReq):
+    """이 프레임에서 코트를 자동으로 찾아 코트 지정 화면용 점·라인(1차 값)을 돌려준다. 사용자가 끌어서 고친다."""
+    from . import court_auto as CA
+    d = vdir(vid)
+    img = read_frame(d, req.frame)
+    feet = [C.foot_point(np.array(p["box"]), np.array(p["kps"])) for p in _detect(img)]
+    H, info = CA.find(img, feet)
+    if H is None:
+        raise HTTPException(422, f"코트를 자동으로 찾지 못했어요: {info['why']}. 직접 찍어 주세요")
+    h, w = img.shape[:2]
+    # 확실: 선수가 양쪽 반코트에 3명 이상 들어가고, 화면 안 코트 라인의 절반 이상이 실제 라인 위
+    return {"frame": req.frame, **CA.handles(H, w, h), **info,
+            "sure": bool(info["players"] >= 3 and info["line_ratio"] >= 0.5)}
+
+
 @app.get("/api/videos/{vid}/suggest-frames")
 def suggest_frames(vid: str, n: int = 6, samples: int = 36):
     """선수 4명이 잘 보이는 프레임 추천 (사람 수가 4에 가깝고 확신도가 높은 프레임)."""

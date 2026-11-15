@@ -242,6 +242,22 @@ function applyView() {
   svg.setAttribute("viewBox", `${-p.x} ${-p.y} ${W + 2 * p.x} ${H + 2 * p.y}`);
   $("#stage").style.aspectRatio = `${W + 2 * p.x}/${H + 2 * p.y}`;
 }
+// 자동 1차 코트: 이 프레임에서 서버가 코트 라인·선수 위치로 코트를 찾아 바깥 라인 4개(라인마다 2곳)·네트 기둥을 채운다
+async function autoCourt() {
+  if (S.autoBusy) return;
+  if ((S.cpts.length || S.clines.length) && !confirm("지금 찍은 점·라인을 자동으로 찾은 코트로 바꿀까요?")) return;
+  S.autoBusy = true; renderPanel();
+  try {
+    const r = await api(`/api/videos/${S.vid}/court/auto`, { method: "POST", json: { frame: S.frame } });
+    S.cpts = r.points.map(q => ({ court: [...q.court], px: [...q.px] }));
+    S.clines = r.lines.map(l => ({ line: l.line.map(q => [...q]), px: l.px.map(q => [...q]) }));
+    S.pick = null; S.sel = null; S.guide = null;
+    toast(r.sure ? "코트를 자동으로 찾았어요. 형광 라인이 실제 라인과 어긋난 곳만 점을 끌어 고치세요"
+      : "코트를 찾았지만 확실하지 않아요. 형광 라인이 실제 코트와 겹치는지 꼭 확인하고, 어긋나면 점을 끌어 고치세요", !r.sure);
+    applyView(); refit(true);
+  } catch (e) { toast(e.message, true); }
+  S.autoBusy = false; renderPanel();
+}
 async function loadLabCourt() {
   try {
     const c = (await api(`/api/lab/${S.vid}`)).config;
@@ -816,7 +832,7 @@ function renderPanel() {
         <span class="gbtns"><button class="icon-btn sm" id="gSkip">건너뛰기</button><button class="icon-btn sm" id="gStop">그만</button></span>`
       : S.pick?.kind === "p" ? `<b>${CATALOG[S.pick.i].name}</b> · 영상에서 이 자리를 클릭하세요 <kbd>Esc</kbd> 취소`
       : S.pick?.kind === "l" ? `<b>${LINE_CATALOG[S.pick.i].name}</b> · 영상에서 이 라인 위를 클릭하세요. 서로 멀리 2곳 이상 · 다 찍었으면 <kbd>Esc</kbd>`
-      : eq < 8 ? "<b>순서대로 찍기</b>를 누르면 네트 기둥 2개 → 바깥 라인 네 면을 차례로 안내해요. 꼭짓점은 화면 밖이어도 괜찮아요"
+      : eq < 8 ? "<b>자동으로 1차 코트 찾기</b>로 먼저 맞춘 뒤 어긋난 곳만 고치거나, <b>순서대로 찍기</b>를 누르면 네트 기둥 2개 → 바깥 라인 네 면을 차례로 안내해요. 꼭짓점은 화면 밖이어도 괜찮아요"
       : f?.error ? `<span class="bad-t">${esc(f.error)}</span>`
       : f && f.spare < 2 ? "점이나 라인을 하나 더 찍으면 잘못 찍은 걸 오차로 알아챌 수 있어요"
       : "오차가 큰 점·라인은 끌어서 옮기거나 지우세요";
@@ -829,6 +845,7 @@ function renderPanel() {
         <div class="fit-stat"><span class="lbl">평균 오차</span><b class="display ${f && !f.error && f.mean_err > 8 ? "warn" : ""}">${big}<small>px</small></b>
           <span class="lbl">식 ${eq} / 8${f && !f.error ? ` · 여유 ${f.spare}` : ""}</span>
           <span class="legend"><i class="lp"></i>● 점 · 한 번 클릭</span><span class="legend"><i class="ll"></i>◆ 라인 · 2곳 이상</span></div></div>
+      ${S.guide == null ? `<button class="cta ${S.cpts.length || S.clines.length ? "ghost " : ""}guide-btn" id="autoCourt" ${S.autoBusy ? "disabled" : ""}>${S.autoBusy ? "코트 찾는 중… (몇 초 걸려요)" : "자동으로 1차 코트 찾기"}</button>` : ""}
       ${S.guide == null ? `<button class="cta ghost guide-btn" id="gStart">${S.cpts.length || S.clines.length ? "빠진 것 순서대로 찍기" : "순서대로 찍기 · 기둥 2 + 라인 4"}</button>` : ""}
       <p class="pick-msg">${msg}</p>
       ${items ? `<ul class="corners cp-list">${items}</ul>` : ""}
@@ -845,6 +862,7 @@ function renderPanel() {
       <button class="cta" id="next" ${ok ? "" : "disabled"}>다음 · 선수 선택</button>`;
     bindDiagram();
     $("#gStart")?.addEventListener("click", startGuide);
+    $("#autoCourt")?.addEventListener("click", autoCourt);
     $("#gSkip")?.addEventListener("click", skipGuide);
     $("#gStop")?.addEventListener("click", () => { S.guide = null; S.pick = null; drawOverlay(); renderPanel(); });
     $$(".cp-list li", P).forEach(li => li.onclick = e => {
