@@ -327,6 +327,7 @@ def get_video(vid: str):
     meta["has_overlay"] = (d / "overlay.mp4").exists()
     meta["has_preview"] = (d / "preview.mp4").exists()
     meta["has_public"] = (d / "public.mp4").exists()
+    meta["has_tracks"] = (d / "tracks.npz").exists()
     meta["has_highlight"] = (d / "highlight.mp4").exists()
     meta["active_jobs"] = {k: JOBS[j].to_dict() for k, j in meta.get("jobs", {}).items() if j in JOBS}
     return meta
@@ -1119,8 +1120,9 @@ def render(vid: str, req: RenderReq | None = None):
     d = vdir(vid)
     res = read_json(d / "result.json")
     cfg = read_json(d / "match.json")
-    if res is None or (cfg is None and (req.mask or (res.get("setup") or {}).get("input") != "manual")):
-        raise HTTPException(404, "아직 분석 결과가 없어요" if res is None or not req.mask else "공개용 영상은 AI 분석(선수 지정)이 필요해요")
+    manual = (res or {}).get("setup", {}).get("input") == "manual"
+    if res is None or (cfg is None and not manual):
+        raise HTTPException(404, "아직 분석 결과가 없어요")
     kind = "public" if req.mask else "render"
     name = "public.mp4" if req.mask else "overlay.mp4"
     meta = read_json(d / "meta.json", {})
@@ -1137,8 +1139,10 @@ def render(vid: str, req: RenderReq | None = None):
             from .privacy import HeadMasker
             det, _ = models()
             tp = d / "tracks.npz"
-            tracks = A.load_tracks(tp) if tp.exists() else None
-            masker = HeadMasker(det, cfg, res, tracks, req.exclude, meta.get("fps") or 30.0)
+            tracks = A.load_tracks(tp) if tp.exists() and cfg else None
+            mres = _manual_sides(res, cfg) if manual and cfg else res
+            masker = HeadMasker(det, cfg if tracks is not None else None, mres, tracks, req.exclude if tracks is not None else [],
+                                meta.get("fps") or 30.0)
         tmp = d / f"{name}.tmp.mp4"
         render_overlay(str(source_path(d)), str(tmp), res["events"], res["setup"],
                        lambda p, m: job.stage(0, p, m), stop=job.stop, masker=masker, scoreboard_on=req.scoreboard)
@@ -1151,6 +1155,58 @@ def render(vid: str, req: RenderReq | None = None):
         job.finish_stage(0, f"머리 {masker.count:,}개 가림" if masker else "")
 
     return submit(job, fn, GPU_POOL if req.mask else CPU_POOL).to_dict()
+
+
+def _manual_sides(res: dict, cfg: dict) -> dict:
+    """직접 기록 결과에 코트 위치(sides)를 붙인다: 설정 때 위치에서 시작해, 한 팀이 교대 점수(21점 → 11, 25점 → 13)에
+    처음 닿은 득점 뒤로 두 팀이 자리를 바꾼다. 공개용 영상에서 얼굴을 보일 선수를 추적 슬롯으로 찾는 데 쓴다 (팀 글자는 설정 기준)."""
+    base = {"A": cfg["teams"]["1"]["side"], "B": cfg["teams"]["2"]["side"]}
+    st = res.get("setup") or {}
+    tgt = st.get("target") or 0
+    sw_at = A.rules_for(tgt, st).get("switch_at") if tgt else None
+    evs, swapped = [], False
+    for e in res.get("events", []):
+        e = dict(e)
+        e["sides"] = {"A": base["B"], "B": base["A"]} if swapped else dict(base)
+        if sw_at and not swapped and max(e["score"].values()) >= sw_at:
+            swapped = True   # 이 득점(랠리 끝) 뒤로 자리 바꿈 → 다음 득점부터
+        evs.append(e)
+    if swapped:   # 바꾼 때를 그 득점 시각으로: 득점마다 '그 시각부터의 위치' 이므로 한 칸 당긴다
+        for i in range(len(evs) - 1):
+            evs[i]["sides"] = evs[i + 1]["sides"]
+    return {**res, "events": evs}
+
+
+@app.post("/api/videos/{vid}/track")
+def track_only(vid: str):
+    """선수 추적만 (점수 계산 안 함). 직접 기록 영상에서 공개용 영상에 얼굴을 보일 선수를 따라가는 데 쓴다."""
+    d = vdir(vid)
+    cfg = read_json(d / "match.json")
+    if cfg is None:
+        raise HTTPException(400, "먼저 코트와 선수를 지정해 주세요")
+    meta = read_json(d / "meta.json", {})
+    running = meta.get("jobs", {}).get("track")
+    if running in JOBS and JOBS[running].state in {"queued", "running"}:
+        return JOBS[running].to_dict()
+    job = Job("track", vid, ["선수 추적"])
+
+    def fn(job: Job):
+        job.stage(0, 0.0, "Detector · Pose 불러오는 중")
+        ms = models()
+        t0 = time.time()
+
+        def prog(p, msg):
+            el = time.time() - t0
+            eta = el / max(p, 1e-3) * (1 - p)
+            job.stage(0, p, f"{msg} · 남은 시간 약 {int(eta // 60)}분 {int(eta % 60)}초")
+        from . import camera as CAM
+        cam = CAM.load_or_solve(str(source_path(d)), cfg, d / "camera.json", lambda p, m: prog(0.02 * p, m))
+        tr = A.track(str(source_path(d)), cfg, ms, prog, stop=job.stop, cam=cam)
+        A.save_tracks(tr, d / "tracks.npz")
+        A.write_players_csv(tr, d / "players.csv")
+        job.finish_stage(0, f"{len(tr['frames']):,}개 프레임")
+
+    return submit(job, fn).to_dict()
 
 
 @app.get("/api/videos/{vid}/download/{name}")

@@ -58,11 +58,14 @@ class HeadMasker:
         self.head = det.cls_id("head")
         self.conf = conf
         self.persist = max(1, int(round(fps * persist_s)))
+        cfg = cfg or {}   # 설정이 없으면(직접 기록 · 선수 지정 안 함) 선수까지 모두 가린다
         self.mode = cfg.get("match", {}).get("mode", "doubles")
-        self.players = {p["no"]: p for p in players_of(cfg)}
+        self.players = {p["no"]: p for p in players_of(cfg)} if cfg.get("teams") else {}
         self.exclude = [n for n in exclude if n in self.players]
+        if not self.players:
+            tracks = None
         # 프레임 → 팀 위치 매핑
-        base = {"A": cfg["teams"]["1"]["side"], "B": cfg["teams"]["2"]["side"]}
+        base = {"A": cfg["teams"]["1"]["side"], "B": cfg["teams"]["2"]["side"]} if self.players else {}
         self.side_keys, self.side_vals = [0], [base]
         for e in result.get("events", []):
             if e.get("sides") and not e.get("removed"):

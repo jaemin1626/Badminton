@@ -669,3 +669,13 @@ main.m-save{grid-template-columns:minmax(0,1fr) 380px;max-width:1180px}
 .auto-note{margin:-4px 0 12px;font-size:13px}
 .auto-note.ok{color:var(--ok)}
 .auto-note.part{color:var(--warn)}
+
+/* 직접 기록 · 공개용 */
+.m-pub{margin-top:18px;padding-top:14px;border-top:1px solid var(--line)}
+.m-pub h3{margin:0 0 4px}
+.m-pub .pub-all{margin:6px 0 8px}
+.m-pub .trk{color:var(--warn);font-weight:600}
+.m-pub .toggle-row{margin:10px 0}
+.pub-pick{display:flex;flex-direction:column;gap:4px;background:color-mix(in srgb,var(--accent) 12%,var(--panel));border:1px solid color-mix(in srgb,var(--accent) 40%,var(--line));border-radius:12px;padding:10px 12px;margin:0 0 12px;font-size:13px}
+.pub-pick b{font-size:14px}
+.pub-pick .link-btn{align-self:flex-start}

@@ -467,6 +467,7 @@ async function openVideo(id, step) {
     const aj = meta.active_jobs?.analyze; if (aj && ["queued", "running"].includes(aj.state)) S.job = aj;
     const rj = meta.active_jobs?.render; if (rj && ["queued", "running"].includes(rj.state)) S.renderJob = rj;
     const pj = meta.active_jobs?.public; S.publicJob = pj && ["queued", "running"].includes(pj.state) ? pj : null;
+    const tj = meta.active_jobs?.track; S.trackJob = tj && ["queued", "running"].includes(tj.state) ? tj : null; S.pubPick = false;
     S.players = null; S.pub = { exclude: meta.public?.exclude || [], scoreboard: meta.public?.scoreboard ?? true };
     setVideoChip();
     // 방식: manual(직접 기록) · auto(AI 분석) · 아직 안 고름(새 영상) → 방식 고르기
@@ -819,6 +820,29 @@ function playerChecks() {
 
 /* ---------------- 패널 ---------------- */
 function renderPanel() {
+  renderPanel0();
+  const P = $("#panel"); if (!P || !S.pubPick || S.step < 1 || S.step > 3) return;
+  P.insertAdjacentHTML("afterbegin", `<div class="pub-pick"><b>공개용 영상 · 선수 지정</b><span>얼굴을 보일 선수를 영상 내내 따라가려고 코트와 선수를 지정해요. 점수 기록은 그대로예요.</span>
+    <button class="link-btn" id="pubPickCancel">‹ 직접 기록 저장 화면으로</button></div>`);
+  $("#pubPickCancel").onclick = () => { S.pubPick = false; goM(4); };
+  if (S.step === 3 && $("#next")) { $("#next").textContent = "선수 지정 완료 · 선수 추적 시작"; $("#next").onclick = pubPickDone; }
+}
+// 직접 기록 → 공개용: 코트·선수 설정 저장 후 추적만 돌리고 저장 화면으로
+async function pubPickDone() {
+  const btn = $("#next"); btn.disabled = true; btn.textContent = "설정 저장 중";
+  try {
+    const box = id => S.people.find(p => String(p.id) === String(id))?.box;
+    const teams = {};
+    for (const t of ["A", "B"]) teams[t] = { name: S.teams[t].name, bboxes: Object.keys(S.assign).filter(k => S.assign[k] === t).map(box).filter(Boolean) };
+    const officials = Object.keys(S.assign).filter(k => S.assign[k] === "R").map(box).filter(Boolean);
+    await api(`/api/videos/${S.vid}/config`, { method: "PUT", json: { ref_frame: S.detFrame >= 0 ? S.detFrame : S.frame, corners: S.corners, points: S.cpts, lines: goodLines(), teams, officials, match: { mode: S.fmt.mode } } });
+    S.trackJob = await api(`/api/videos/${S.vid}/track`, { method: "POST" });
+    S.pubPick = false; S.players = null; S.pub.exclude = [];
+    toast("선수 추적을 시작했어요. 끝나면 얼굴을 보일 선수를 고를 수 있어요");
+    goM(4);
+  } catch (e) { toast(e.message, true); btn.disabled = false; btn.textContent = "선수 지정 완료 · 선수 추적 시작"; }
+}
+function renderPanel0() {
   const P = $("#panel"), chip = $("#modeChip"); if (!P) return;
   if (S.step === 1) {
     chip.innerHTML = '<span class="dot" style="background:var(--accent)"></span>프레임 선택';
@@ -1354,7 +1378,7 @@ async function renderPubPlayers() {
       <span class="ph">${p.has_thumb ? `<img src="/api/videos/${S.vid}/players/${p.no}/thumb" alt="">` : ""}<i class="mosaic" aria-hidden="true"></i></span>
       <span class="pn"><b>선수 ${p.no}</b><small>${esc(p.name)}</small></span>
       <span class="state">${open ? "공개" : "가림"}</span></button>`;
-  }).join("") + `<div class="pp-quick"><button class="icon-btn sm" data-q="A">${esc(S.result.setup.nameA)} 공개</button><button class="icon-btn sm" data-q="B">${esc(S.result.setup.nameB)} 공개</button><button class="icon-btn sm" data-q="none">모두 가림</button></div>`;
+  }).join("") + `<div class="pp-quick">${["A", "B"].map(t => `<button class="icon-btn sm" data-q="${t}">${esc(S.players.find(p => p.team === t)?.name || "팀 " + t)} 공개</button>`).join("")}<button class="icon-btn sm" data-q="none">모두 가림</button></div>`;
   $$(".pp[data-no]", box).forEach(b => b.onclick = () => {
     const no = +b.dataset.no; const i = S.pub.exclude.indexOf(no);
     if (i >= 0) S.pub.exclude.splice(i, 1); else S.pub.exclude.push(no);
@@ -1374,13 +1398,13 @@ function pollPublic() {
   const btn = $("#pubBtn"); if (!btn || !S.publicJob) return;
   btn.disabled = true;
   const tick = async () => {
-    if (!S.publicJob || S.step !== 7) return;
+    if (!S.publicJob || !(S.step === 7 || (S.step === 8 && S.mstep === 4))) return;
     try {
       const j = await api(`/api/jobs/${S.publicJob.id}`);
       const b = $("#pubBtn"); if (b) b.textContent = `얼굴 가리는 중 ${Math.round(j.progress * 100)}%`;
       if (j.state === "done") {
-        S.publicJob = null; S.meta = { ...S.meta, ...(await api(`/api/videos/${S.vid}`)) };
-        toast(`공개용 영상을 만들었어요 · ${j.stages[0].msg}`); renderResult($("#view")); return;
+        S.publicJob = null; S.pubVer = Date.now(); S.meta = { ...S.meta, ...(await api(`/api/videos/${S.vid}`)) };
+        toast(`공개용 영상을 만들었어요 · ${j.stages[0].msg}`); S.step === 8 ? renderMSave($("#view")) : renderResult($("#view")); return;
       }
       if (["error", "cancelled"].includes(j.state)) { S.publicJob = null; toast("공개용 영상 만들기 실패: " + j.error, true); if (b) { b.disabled = false; b.textContent = "공개용 영상 만들기"; } return; }
     } catch (e) { S.publicJob = null; toast(e.message, true); return; }
@@ -2072,6 +2096,7 @@ function renderMSave(v) {
           ${S.meta.has_highlight ? `<a class="mc-go ghost m-dl" href="/api/videos/${S.vid}/download/highlight.mp4">하이라이트 받기</a>` : ""}`
         : `<p class="hint-s">점수 기록 화면에서 하이라이트가 시작하는 곳에 <kbd>S</kbd>, 끝나는 곳에 <kbd>E</kbd>를 누르면 여기서 모아 만들 수 있어요.</p>`}
       </div>
+      ${mPubHtml()}
       <a class="link-btn" href="/api/videos/${S.vid}/download/events.csv">득점 기록 받기 (CSV)</a>
     </aside></main>
     ${chk && !S.man.confirmed ? `<div class="m-modal" id="mModal"><div class="m-dlg card" role="dialog" aria-modal="true" aria-labelledby="mmT">
@@ -2090,6 +2115,47 @@ function renderMSave(v) {
     $("#mmOk").focus();
   }
   if (S.renderJob) mPollRender();
+  mPubBind();
+}
+/* 직접 기록 · 유튜브 공개용: 기본은 모두 가림. 선수 얼굴을 보이려면 코트·선수 지정 → 추적 → 선수 고르기 (AI 분석과 같은 카드) */
+function mPubHtml() {
+  const ready = S.meta.config && S.meta.has_tracks && !S.trackJob;
+  return `<section class="pub m-pub">
+      <h3>유튜브 공개용</h3>
+      <p class="desc pub-desc">화면에 잡힌 사람의 머리를 모자이크로 가려요.${ready ? " <b>공개</b>로 바꾼 선수만 얼굴이 그대로 나가요." : ""}</p>
+      ${S.trackJob ? `<p class="desc trk" id="mTrk">선수 추적 중…</p>`
+        : ready ? `<div class="pub-players" id="pubPlayers"><div class="pp skel"></div><div class="pp skel"></div><div class="pp skel"></div><div class="pp skel"></div></div>
+          <button class="link-btn" id="mPubPick">선수 다시 지정</button>`
+        : `<p class="desc pub-all">지금은 <b>선수까지 모두</b> 가려요.</p><button class="icon-btn sm" id="mPubPick">선수 얼굴은 보이게 하기 · 코트·선수 지정</button>`}
+      <div class="toggle-row">스코어보드 같이 넣기<button class="switch ${S.pub.scoreboard ? "on" : ""}" id="pubBoard" role="switch" aria-checked="${S.pub.scoreboard}" aria-label="공개용 영상에 스코어보드 넣기"></button></div>
+      ${S.meta.has_public && !S.publicJob ? `<video src="/api/videos/${S.vid}/stream?kind=public&v=${S.pubVer || 0}" controls playsinline preload="metadata" class="m-outv"></video>` : ""}
+      <button class="cta" id="pubBtn" ${S.trackJob ? "disabled" : ""}>${S.meta.has_public ? "공개용 영상 다시 만들기" : ready ? "공개용 영상 만들기" : "공개용 영상 만들기 (모두 가림)"}</button>
+      ${S.meta.has_public ? `<a class="mc-go ghost m-dl" href="/api/videos/${S.vid}/download/public.mp4">공개용 영상 받기${S.meta.public ? ` · 머리 ${S.meta.public.masked_heads.toLocaleString()}개 가림` : ""}</a>` : ""}
+    </section>`;
+}
+function mPubBind() {
+  $("#mPubPick")?.addEventListener("click", () => {
+    if (S.meta.config && !confirm("코트와 선수를 다시 지정하고 추적을 다시 돌릴까요? (점수 기록은 그대로예요)")) return;
+    S.pubPick = true; S.detFrame = -1; go(S.cpts.length || S.clines.length ? 2 : 1);
+  });
+  const b = $("#pubBoard"); if (b) b.onclick = () => { S.pub.scoreboard = !S.pub.scoreboard; b.classList.toggle("on", S.pub.scoreboard); b.setAttribute("aria-checked", S.pub.scoreboard); };
+  const pb = $("#pubBtn"); if (pb) pb.onclick = async () => { await mSaveNow(); startPublic(); };
+  if ($("#pubPlayers")) renderPubPlayers();
+  if (S.publicJob) pollPublic();
+  if (S.trackJob) mPollTrack();
+}
+function mPollTrack() {
+  const tick = async () => {
+    if (!S.trackJob || S.step !== 8 || S.mstep !== 4) return;
+    try {
+      const j = await api(`/api/jobs/${S.trackJob.id}`);
+      const t = $("#mTrk"); if (t) t.textContent = `선수 추적 중 ${Math.round(j.progress * 100)}% · ${j.stages[0].msg || ""}`;
+      if (j.state === "done") { S.trackJob = null; S.meta = { ...S.meta, ...(await api(`/api/videos/${S.vid}`)) }; S.players = null; toast("선수 추적이 끝났어요. 얼굴을 보일 선수를 골라 주세요"); renderMSave($("#view")); return; }
+      if (["error", "cancelled"].includes(j.state)) { S.trackJob = null; toast("선수 추적 실패: " + j.error, true); renderMSave($("#view")); return; }
+    } catch (e) { S.trackJob = null; toast(e.message, true); return; }
+    setTimeout(tick, 1500);
+  };
+  tick();
 }
 async function mStartHl() {
   try { await mSaveNow(); S.hlJob = await api(`/api/videos/${S.vid}/highlight`, { method: "POST" }); mPollHl(); }
