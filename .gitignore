@@ -3,3 +3,4 @@ __pycache__/
 data/
 *.onnx
 *.pt
+!app/assets/state_model.pt
