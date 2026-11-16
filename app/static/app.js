@@ -35,6 +35,8 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 // 게임 규칙 버튼 값: 늘 단판. 21 · 25 · 자유(0 = 점수 제한 없음)
 const ruleKey = f => +f.target > 0 ? String(+f.target) : "0";
+const SW_PAD = 1.5;   // s, '교대 후 첫 서브 시각'을 받아 이만큼 앞을 교대 시각으로 저장
+let commitTimes = () => true;
 const parseMSS = str => { const q = String(str || "").trim().split(":").map(Number); return q.length && q.every(x => !isNaN(x)) && String(str).trim() ? q.reduce((a, b) => a * 60 + b, 0) : null; };
 const fmtTime = s => { s = Math.max(0, s || 0); const m = Math.floor(s / 60), r = Math.floor(s % 60); return `${m}:${String(r).padStart(2, "0")}`; };
 const fmtBytes = b => b > 1e9 ? (b / 1e9).toFixed(1) + "GB" : (b / 1e6).toFixed(0) + "MB";
@@ -936,8 +938,12 @@ function renderPanel() {
       <div class="field"><label>우리 팀</label>${seg("ours", [["A", T.A.name], ["B", T.B.name]])}</div>
       <div class="field"><label>스코어보드에서 우리 팀 줄</label>${seg("ours_row", [["top", "윗줄"], ["bottom", "아랫줄"]])}</div>
       <div class="field"><label>게임 규칙</label><div class="seg" id="ruleSeg">${[["21", "21점"], ["25", "25점"], ["0", "자유"]].map(([v, l]) => `<button data-v="${v}" class="${ruleKey(f) === v ? "on" : ""}">${l}</button>`).join("")}</div></div>
-      <div class="field"><label>코트 교대 시각</label><input class="sw-in" id="swIn" value="${esc((f.switch_manual || []).map(t => `${Math.floor(t / 60)}:${String(Math.round(t % 60)).padStart(2, "0")}`).join(", "))}" placeholder="비우면 자동 (선수 옷 색으로 찾음)" aria-label="코트 교대 시각, 비우면 자동"><p class="hint-s">자동이 틀렸을 때만 분:초로 적어요. 여러 번이면 쉼표 (예: 3:50, 12:10)</p></div>
-      <div class="field"><label>첫 서브 시각 <small class="opt">알면 · 그 전 장면은 경기 전 준비로 봐요</small></label><input class="sw-in" id="stIn0" value="${f.start_t != null ? fmtTime(f.start_t) : ""}" placeholder="비우면 자동 (예: 0:14)" aria-label="첫 서브 시각 (분:초)"></div>
+      <div class="field tfield"><label>첫 서브 시각 <small class="opt">알면 · 그 전 장면은 경기 전 준비로 봐요</small></label>
+        <div class="t-row"><input class="t-in" id="stIn0" value="${f.start_t != null ? fmtTime(f.start_t) : ""}" placeholder="예: 0:14" aria-label="첫 서브 시각 (분:초)"><button class="icon-btn t-ok" id="stOk0">확인</button></div>
+        <p class="t-msg" id="stMsg0"></p></div>
+      <div class="field tfield"><label>코트 교대 후 첫 서브 시각 <small class="opt">자동이 틀렸을 때만</small></label>
+        <div class="t-row"><input class="t-in" id="swIn" value="${esc((f.switch_manual || []).map(t => fmtTime(Math.round(t + SW_PAD))).join(", "))}" placeholder="예: 3:50 (여러 번이면 3:50, 12:10)" aria-label="코트 교대 후 첫 서브 시각 (분:초)"><button class="icon-btn t-ok" id="swOk">확인</button></div>
+        <p class="t-msg" id="swMsg"></p></div>
       <div class="toggle-row">스코어보드 미리보기<button class="switch ${f.scoreboard ? "on" : ""}" id="boardSw" role="switch" aria-checked="${f.scoreboard}" aria-label="스코어보드 미리보기"></button></div>
       <button class="cta" id="next">분석 시작</button>`;
     $$(".seg", P).forEach(s => $$("button", s).forEach(b => b.onclick = () => {
@@ -958,12 +964,30 @@ function renderPanel() {
       const a = $("#fA").value, b = $("#fB").value;
       f.final = a !== "" && b !== "" ? { A: +a, B: +b } : null; saveLocal();
     });
-    $("#swIn").onchange = e => {
-      const out = []; for (const part of e.target.value.split(/[,\s]+/).filter(Boolean)) { const q = part.split(":").map(Number); if (q.some(isNaN)) { toast("3:50 처럼 분:초로 적어 주세요", true); return; } out.push(q.reduce((a, b) => a * 60 + b, 0)); }
-      f.switch_manual = out; saveLocal();
+    const tMsg = (id, html, cls = "") => { const m = $("#" + id); m.innerHTML = html; m.className = "t-msg " + cls; };
+    const stShow = () => tMsg("stMsg0", f.start_t != null ? `✓ 첫 서브 <b>${fmtTime(f.start_t)}</b>로 정했어요` : "비우면 자동으로 찾아요", f.start_t != null ? "ok" : "");
+    const swShow = () => tMsg("swMsg", f.switch_manual?.length ? `✓ 교대 후 첫 서브 <b>${f.switch_manual.map(t => fmtTime(Math.round(t + SW_PAD))).join(", ")}</b>로 정했어요` : "비우면 선수 옷 색으로 자동으로 찾아요", f.switch_manual?.length ? "ok" : "");
+    commitTimes = () => {   // 확인을 안 눌렀어도 분석 시작 때 한 번 더 확인
+      const sv = $("#stIn0").value.trim(), t = sv ? parseMSS(sv) : null;
+      if (sv && (t == null || !/^\d+:\d{1,2}(\.\d+)?$/.test(sv))) { tMsg("stMsg0", "분:초로 적어 주세요 (예: 0:14)", "bad"); $("#stIn0").focus(); return false; }
+      const out = [];
+      for (const part of $("#swIn").value.split(/[,\s]+/).filter(Boolean)) {
+        const q = parseMSS(part);
+        if (q == null || !/^\d+:\d{1,2}(\.\d+)?$/.test(part)) { tMsg("swMsg", `'${esc(part)}' 를 읽지 못했어요. 분:초로 적어 주세요 (예: 3:50, 12:10)`, "bad"); $("#swIn").focus(); return false; }
+        out.push(Math.max(0, q - SW_PAD));   // 그 서브보다 조금 앞을 교대 시각으로 (교대는 그 시각 뒤 서브부터)
+      }
+      f.start_t = t; f.switch_manual = out.sort((a, b) => a - b); saveLocal();
+      $("#stIn0").value = t != null ? fmtTime(t) : ""; $("#swIn").value = out.map(x => fmtTime(Math.round(x + SW_PAD))).join(", ");
+      stShow(); swShow(); return true;
     };
-    $("#stIn0").onchange = e => { const v = e.target.value.trim(); if (!v) { f.start_t = null; saveLocal(); return; } const t = parseMSS(v); if (t == null) { toast("0:14 처럼 분:초로 적어 주세요", true); return; } f.start_t = t; saveLocal(); };
-    $("#next").onclick = startAnalyze;
+    stShow(); swShow();
+    $("#stOk0").onclick = () => commitTimes() && toast(f.start_t != null ? `첫 서브 ${fmtTime(f.start_t)}로 정했어요` : "첫 서브 시각은 자동으로 찾아요");
+    $("#swOk").onclick = () => commitTimes() && toast(f.switch_manual.length ? "코트 교대 후 첫 서브 시각을 정했어요" : "코트 교대는 자동으로 찾아요");
+    for (const [id, msg] of [["stIn0", "stMsg0"], ["swIn", "swMsg"]]) {
+      $("#" + id).oninput = () => tMsg(msg, "확인을 눌러야 적용돼요", "pend");
+      $("#" + id).onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); $("#" + (id === "stIn0" ? "stOk0" : "swOk")).click(); } };
+    }
+    $("#next").onclick = () => { if (commitTimes()) startAnalyze(); };
   }
 }
 
@@ -1193,7 +1217,7 @@ function renderRPanel() {
       <div class="side B ${winner === "B" ? "win" : ""}"><div class="nm">${nm("B")}</div><div class="sc">${sm.score.B}</div><div class="gw">게임 ${gw("B")}승${(sm.games || []).map(g => ` · ${g.B}`).join("")}</div></div>
     </div>
     ${S.step === 6 ? `
-    ${sm.switch ? `<p class="desc sw-note">${sm.switch.mode === "manual" ? `코트 교대 <b>${sm.switch.times.map(fmtTime).join(", ")}</b> · 설정에서 지정` : sm.switch.mode === "auto" ? `코트 교대 <b>${fmtTime(sm.switch.times[0])}</b> · 선수 옷 색으로 자동 감지. 틀렸으면 경기 설정에서 시각을 적어 다시 분석하세요` : "코트 교대 · 점수 규칙으로 (옷 색으로는 확실하지 않았어요)"}</p>` : ""}
+    ${sm.switch ? `<p class="desc sw-note">${sm.switch.mode === "manual" ? `코트 교대 후 첫 서브 <b>${sm.switch.times.map(t => fmtTime(Math.round(t + SW_PAD))).join(", ")}</b> · 설정에서 지정` : sm.switch.mode === "auto" ? `코트 교대 <b>${fmtTime(sm.switch.times[0])}</b> · 선수 옷 색으로 자동 감지. 틀렸으면 경기 설정에서 시각을 적어 다시 분석하세요` : "코트 교대 · 점수 규칙으로 (옷 색으로는 확실하지 않았어요)"}</p>` : ""}
     <p class="desc" style="margin-bottom:10px">서브 ${all.filter(e => !e.removed).length}개${flagged ? ` · <b style="color:var(--warn)">확인 필요 ${flagged}개</b>` : ""}. 서브를 누르면 고칠 수 있어요. 하나를 고치면 뒤쪽 점수가 다시 계산돼요.</p>
     <div class="fin-fit">
       <label>서브 팀 판단 <small>누가 서브했는지(= 직전 랠리 득점 팀) 정하는 방법. 바꾸면 점수를 다시 계산해요</small></label>

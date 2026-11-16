@@ -654,3 +654,15 @@ main.m-save{grid-template-columns:minmax(0,1fr) 380px;max-width:1180px}
 .m-hlbox{margin-top:18px;border-top:1px solid var(--line);padding-top:14px;display:flex;flex-direction:column;gap:8px}
 .m-hlbox h3{margin:0;font-size:15px} .m-hlbox h3 small{font-weight:400;color:var(--muted);margin-left:6px}
 .mc-go.hl{background:var(--accent);color:var(--accent-ink)}
+
+/* 경기 설정: 시각 입력 (첫 서브 · 교대 후 첫 서브) */
+.tfield label{font-size:15px}
+.t-row{display:flex;gap:8px;align-items:stretch}
+.t-in{flex:1;min-width:0;background:var(--bg2);border:1.5px solid var(--line);border-radius:10px;padding:12px 14px;color:var(--ink);font:700 22px "Barlow Condensed",sans-serif;letter-spacing:.02em}
+.t-in::placeholder{font:400 15px inherit;color:var(--muted);letter-spacing:0}
+.t-in:focus{outline:none;border-color:var(--accent)}
+.t-ok{min-width:72px;font-size:15px;font-weight:700}
+.t-msg{font-size:13px;color:var(--muted);margin:6px 0 0;min-height:1.2em}
+.t-msg.ok{color:var(--ok)}
+.t-msg.pend{color:var(--warn)}
+.t-msg.bad{color:var(--bad)}
