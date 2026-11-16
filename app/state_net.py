@@ -17,6 +17,9 @@ W, L, NET = 6.1, 13.4, 6.7
 FLIP = [0, 2, 1, 4, 3, 6, 5, 8, 7, 10, 9, 12, 11, 14, 13, 16, 15]   # COCO 좌우 바꾸기
 WAIT, READY_S, SERVE, RALLY = range(4)
 MODEL = Path(__file__).parent / "assets" / "state_model.pt"
+CLF = Path(__file__).parent / "assets" / "serve_clf.json"   # 서브 후보 판별기 (tools/serve_clf.py: 규칙이 잡은 가짜 후보로 학습)
+CLF_NAMES = ["p_serve", "log_p", "준비", "뒤 랠리", "앞 랠리", "정지 길이", "pre_rally", "view", "팀 확신", "예비", "no_rally",
+             "앞 간격", "뒤 간격"]
 
 
 def frame_feats(tr: dict):
@@ -179,23 +182,55 @@ def decode(t, st):
     return out
 
 
+def cand_feats(t: np.ndarray, P: np.ndarray, cands: list, pad: float = 0.5) -> np.ndarray:
+    """서브 후보마다 진짜/가짜 가르는 특징 (CLF_NAMES 순서). 후보는 시각 순"""
+    out = []
+    for i, e in enumerate(cands):
+        ts, te = e.get("t_still", e["t"]), max(e["t"], e.get("t_end", e["t"]))
+        m = (t >= ts - pad) & (t <= te + pad)
+        ma = (t > te) & (t <= te + 4)        # 서브 뒤 4초: 랠리가 이어지나
+        mb = (t >= ts - 3) & (t < ts)        # 정지 앞 3초: 랠리 중이었나 (랠리 중 잠깐 멈춤)
+        ps = float(P[m, SERVE].max()) if m.any() else 0.0
+        out.append([ps, np.log(ps + 1e-3), P[m, READY_S].max() if m.any() else 0, P[ma, RALLY].mean() if ma.any() else 0,
+                    P[mb, RALLY].mean() if mb.any() else 0, te - ts, e.get("pre_rally", 0.0), e.get("view", 1.0),
+                    abs(e.get("p_near", .5) - .5) * 2, 1.0 if e.get("rescued") else 0.0, 1.0 if e.get("no_rally") else 0.0,
+                    min(30, e["t"] - cands[i - 1]["t"]) / 30 if i else 1.0,
+                    min(30, cands[i + 1]["t"] - e["t"]) / 30 if i + 1 < len(cands) else 1.0])
+    return np.array(out, float).reshape(len(cands), len(CLF_NAMES))
+
+
+@lru_cache(maxsize=1)
+def load_clf():
+    if not CLF.exists():
+        return None
+    import json
+    z = json.load(open(CLF, encoding="utf-8"))
+    return np.array(z["mu"]), np.array(z["sd"]), np.array(z["w"]), float(z["b"])
+
+
+def clf_proba(X: np.ndarray, clf) -> np.ndarray:
+    mu, sd, w, b = clf
+    return 1 / (1 + np.exp(-(((X - mu) / sd) @ w + b)))
+
+
 def add_p_serve(tr: dict, cands: list, pad: float = 0.5, tol: float = 1.5) -> bool:
     """서브 후보마다
-    p_serve   = (정지 시작 − pad ~ 서브 시각·정지 끝 + pad) 안 '서브' 상태 확률 최대
+    p_state   = (정지 시작 − pad ~ 서브 시각·정지 끝 + pad) 안 '서브' 상태 확률 최대
+    p_serve   = 진짜 서브일 확률. 판별기(serve_clf.json, 정답 영상의 가짜 후보로 학습)가 있으면 그 값, 없으면 p_state
     rally_end = 상태 열(Viterbi)에서 이 후보에 짝지은 서브 뒤 랠리가 끝난 시각 (점수를 랠리 끝에 올리는 데 씀)
     모델 없으면 False"""
     r = state_probs(tr)
     if r is None:
         return False
     t, P = r
-    ps = P[:, SERVE]
-    for c in cands:
-        lo, hi = c.get("t_still", c["t"]) - pad, max(c["t"], c.get("t_end", c["t"])) + pad
-        m = (t >= lo) & (t <= hi)
-        c["p_serve"] = round(float(ps[m].max()) if m.any() else 0.0, 3)
+    X = cand_feats(t, P, cands, pad)
+    clf = load_clf()
+    pc = clf_proba(X, clf) if clf is not None and len(cands) else X[:, 0]
+    for c, x, q in zip(cands, X, pc):
+        c["p_state"] = round(float(x[0]), 3); c["p_serve"] = round(float(q), 3)
     ev = decode(t, viterbi(t, P))
     used = set()
-    for c in sorted(cands, key=lambda c: -c["p_serve"]):   # 확률 높은 후보부터 가까운 모델 서브와 1:1
+    for c in sorted(cands, key=lambda c: -c["p_state"]):   # 확률 높은 후보부터 가까운 모델 서브와 1:1
         lo, hi = c.get("t_still", c["t"]) - tol, max(c["t"], c.get("t_end", c["t"])) + tol
         best = min((k for k, e in enumerate(ev) if k not in used and lo <= e["t"] <= hi and e["end"] is not None),
                    key=lambda k: abs(ev[k]["t"] - c["t"]), default=None)

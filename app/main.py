@@ -779,7 +779,7 @@ def patch_events(vid: str, body: list[EventPatch]):
     keep = ("id", "t", "frame", "t_still", "frame_still", "box", "boxes", "p_near", "view", "seen", "front", "pos", "cues", "no_rally", "retry",
             "p_near_alg", "box_alg", "p_near_model", "model_server",   # 서브 팀 판단: 원래 알고리즘 값을 잃지 않게
             "override", "removed", "kind", "winner", "look", "pre_rally", "confirmed", "manual", "rescued", "t_end", "last_won",
-            "keep", "keep_out", "p_serve", "rally_end")
+            "keep", "keep_out", "p_serve", "p_state", "rally_end")
     evs = [{k: e[k] for k in keep if k in e} for e in res["events"]]
     _freeze(evs, res["events"], {p.id for p in body if p.id})
     by = {e["id"]: e for e in evs}
