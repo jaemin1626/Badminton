@@ -666,3 +666,6 @@ main.m-save{grid-template-columns:minmax(0,1fr) 380px;max-width:1180px}
 .t-msg.ok{color:var(--ok)}
 .t-msg.pend{color:var(--warn)}
 .t-msg.bad{color:var(--bad)}
+.auto-note{margin:-4px 0 12px;font-size:13px}
+.auto-note.ok{color:var(--ok)}
+.auto-note.part{color:var(--warn)}

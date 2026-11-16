@@ -775,7 +775,8 @@ function autoAssign(quiet = false) {
   const centered = p => Math.abs(p.court[0] - W_M / 2) + Math.max(0, -p.court[1]) + Math.max(0, p.court[1] - L_M);
   const far = inPlay.filter(p => p.side === "far").sort((a, b) => centered(a) - centered(b) || b.conf - a.conf).slice(0, per);
   const near = inPlay.filter(p => p.side === "near").sort((a, b) => centered(a) - centered(b) || b.conf - a.conf).slice(0, per);
-  if (far.length < per || near.length < per) { if (!quiet) toast("코트 양쪽에서 선수를 다 찾지 못했어요. 직접 골라 주세요"); return; }
+  if (!far.length && !near.length) { if (!quiet) toast("코트 안에서 선수를 찾지 못했어요. '다시 찾기'를 누르거나 직접 골라 주세요", true); return; }
+  if (!quiet && Object.values(S.assign).some(t => t !== "R") && !confirm("지금 고른 선수를 자동으로 찾은 선수로 바꿀까요?")) return;
   for (const k in S.assign) if (S.assign[k] !== "R") delete S.assign[k];   // 심판 지정은 그대로
   far.forEach(p => S.assign[p.id] = "A"); near.forEach(p => S.assign[p.id] = "B");
   let ref = null;
@@ -786,10 +787,14 @@ function autoAssign(quiet = false) {
       .sort((a, b) => Math.abs(a.court[1] - NET) - Math.abs(b.court[1] - NET));
     if (cand.length) { ref = cand[0]; S.assign[ref.id] = "R"; }
   }
-  if (!quiet) toast(`위쪽 선수를 팀 A, 아래쪽 선수를 팀 B로 배정했어요${ref ? ` · 네트 옆 #${ref.id}는 심판으로` : ""}`);
+  const full = far.length >= per && near.length >= per;
+  S.autoAssigned = full ? "ok" : "part";
+  toast(full ? `위쪽 선수를 ${S.teams.A.name}, 아래쪽 선수를 ${S.teams.B.name}로 지정했어요${ref ? ` · 네트 옆 #${ref.id}는 심판으로` : ""}. 틀린 선수만 고치세요`
+    : `${S.teams.A.name} ${far.length}/${per}명 · ${S.teams.B.name} ${near.length}/${per}명만 찾았어요. 나머지는 팀을 고르고 선수를 클릭하세요`, !full);
   drawOverlay(); renderPanel(); saveLocal();
 }
 function togglePlayer(p) {
+  S.autoAssigned = null;
   const cur = S.assign[p.id];
   if (cur === S.activeTeam) delete S.assign[p.id];
   else {
@@ -897,6 +902,8 @@ function renderPanel() {
       for (let i = ids.length; i < c.max; i++) h += `<span class="member empty">빈 자리</span>`; return h;
     };
     P.innerHTML = `<h2>선수 선택</h2><p class="desc">팀을 고른 뒤 영상에서 선수 박스를 클릭하세요. 다시 클릭하면 해제돼요. 점선 박스는 코트 밖 사람(심판·관중)이에요.</p>
+      <button class="cta ${c.okCount && c.okSide ? "ghost " : ""}guide-btn" id="autoBtn" ${S.detecting ? "disabled" : ""}>${S.detecting ? "선수 찾는 중…" : "자동으로 1차 선수 지정"}</button>
+      ${S.autoAssigned ? `<p class="desc auto-note ${S.autoAssigned}">${S.autoAssigned === "ok" ? "✓ 자동으로 지정했어요 (위쪽 = 팀 A, 아래쪽 = 팀 B). 틀린 선수만 팀 탭을 고르고 클릭해 고치세요" : "일부만 자동으로 지정했어요. 빈 자리는 팀 탭을 고르고 선수를 클릭하세요"}</p>` : ""}
       <div class="team-tabs">
         <button class="team-tab A ${S.activeTeam === "A" ? "on" : ""}" data-t="A"><div class="t" style="color:var(--teamA)">Team A</div><div class="c">${c.cA}/${c.max}명</div></button>
         <button class="team-tab B ${S.activeTeam === "B" ? "on" : ""}" data-t="B"><div class="t" style="color:var(--teamB)">Team B</div><div class="c">${c.cB}/${c.max}명</div></button>
@@ -904,7 +911,7 @@ function renderPanel() {
       </div>
       <div class="team-card A"><input value="${esc(S.teams.A.name)}" data-n="A" maxlength="12" aria-label="팀 A 이름"><div class="members">${mem("A")}</div></div>
       <div class="team-card B"><input value="${esc(S.teams.B.name)}" data-n="B" maxlength="12" aria-label="팀 B 이름"><div class="members">${mem("B")}</div></div>
-      <div class="btn-row"><button class="icon-btn sm" id="autoBtn">위/아래로 자동 배정</button><button class="icon-btn sm" id="redetBtn">다시 찾기</button></div>
+      <div class="btn-row"><button class="icon-btn sm" id="redetBtn">선수 다시 찾기</button></div>
       <div class="toggle-row">관절(자세) 표시<button class="switch ${S.showPose ? "on" : ""}" id="poseSw" role="switch" aria-checked="${S.showPose}" aria-label="관절 표시"></button></div>
       <ul class="checks" style="margin-top:12px">
         <li class="${c.okCount ? "ok" : "bad"}"><i>${c.okCount ? "✓" : "!"}</i>팀당 ${c.max}명 선택</li>
