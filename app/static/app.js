@@ -969,11 +969,11 @@ function renderPanel() {
     const swShow = () => tMsg("swMsg", f.switch_manual?.length ? `✓ 교대 후 첫 서브 <b>${f.switch_manual.map(t => fmtTime(Math.round(t + SW_PAD))).join(", ")}</b>로 정했어요` : "비우면 선수 옷 색으로 자동으로 찾아요", f.switch_manual?.length ? "ok" : "");
     commitTimes = () => {   // 확인을 안 눌렀어도 분석 시작 때 한 번 더 확인
       const sv = $("#stIn0").value.trim(), t = sv ? parseMSS(sv) : null;
-      if (sv && (t == null || !/^\d+:\d{1,2}(\.\d+)?$/.test(sv))) { tMsg("stMsg0", "분:초로 적어 주세요 (예: 0:14)", "bad"); $("#stIn0").focus(); return false; }
+      if (sv && (t == null || !/^\d+:[0-5]\d$/.test(sv))) { tMsg("stMsg0", "분:초로 적어 주세요 (예: 0:14 · 초는 59까지)", "bad"); $("#stIn0").focus(); return false; }
       const out = [], part = $("#swIn").value.trim();   // 단판이라 교대는 한 번
       if (part) {
         const q = parseMSS(part);
-        if (q == null || !/^\d+:\d{1,2}(\.\d+)?$/.test(part)) { tMsg("swMsg", "분:초로 적어 주세요 (예: 3:50)", "bad"); $("#swIn").focus(); return false; }
+        if (q == null || !/^\d+:[0-5]\d$/.test(part)) { tMsg("swMsg", "분:초로 적어 주세요 (예: 3:50 · 초는 59까지)", "bad"); $("#swIn").focus(); return false; }
         out.push(Math.max(0, q - SW_PAD));   // 그 서브보다 조금 앞을 교대 시각으로 (교대는 그 시각 뒤 서브부터)
       }
       f.start_t = t; f.switch_manual = out.sort((a, b) => a - b); saveLocal();
@@ -984,7 +984,12 @@ function renderPanel() {
     $("#stOk0").onclick = () => commitTimes() && toast(f.start_t != null ? `첫 서브 ${fmtTime(f.start_t)}로 정했어요` : "첫 서브 시각은 자동으로 찾아요");
     $("#swOk").onclick = () => commitTimes() && toast(f.switch_manual.length ? "코트 교대 후 첫 서브 시각을 정했어요" : "코트 교대는 자동으로 찾아요");
     for (const [id, msg] of [["stIn0", "stMsg0"], ["swIn", "swMsg"]]) {
-      $("#" + id).oninput = () => tMsg(msg, "확인을 눌러야 적용돼요", "pend");
+      $("#" + id).inputMode = "numeric"; $("#" + id).maxLength = 5;
+      $("#" + id).oninput = e => {   // 숫자만 쳐도 뒤 두 자리를 초로: 07 → 0:07, 350 → 3:50, 1234 → 12:34
+        const d = e.target.value.replace(/\D/g, "").replace(/^0+(?=\d{3})/, "").slice(0, 4);
+        e.target.value = d.length >= 2 ? `${+d.slice(0, -2) || 0}:${d.slice(-2)}` : d;
+        tMsg(msg, "확인을 눌러야 적용돼요", "pend");
+      };
       $("#" + id).onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); $("#" + (id === "stIn0" ? "stOk0" : "swOk")).click(); } };
     }
     $("#next").onclick = () => { if (commitTimes()) startAnalyze(); };
