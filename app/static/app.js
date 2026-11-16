@@ -942,7 +942,7 @@ function renderPanel() {
         <div class="t-row"><input class="t-in" id="stIn0" value="${f.start_t != null ? fmtTime(f.start_t) : ""}" placeholder="예: 0:14" aria-label="첫 서브 시각 (분:초)"><button class="icon-btn t-ok" id="stOk0">확인</button></div>
         <p class="t-msg" id="stMsg0"></p></div>
       <div class="field tfield"><label>코트 교대 후 첫 서브 시각 <small class="opt">자동이 틀렸을 때만</small></label>
-        <div class="t-row"><input class="t-in" id="swIn" value="${esc((f.switch_manual || []).map(t => fmtTime(Math.round(t + SW_PAD))).join(", "))}" placeholder="예: 3:50 (여러 번이면 3:50, 12:10)" aria-label="코트 교대 후 첫 서브 시각 (분:초)"><button class="icon-btn t-ok" id="swOk">확인</button></div>
+        <div class="t-row"><input class="t-in" id="swIn" value="${f.switch_manual?.length ? fmtTime(Math.round(f.switch_manual[0] + SW_PAD)) : ""}" placeholder="예: 3:50" aria-label="코트 교대 후 첫 서브 시각 (분:초)"><button class="icon-btn t-ok" id="swOk">확인</button></div>
         <p class="t-msg" id="swMsg"></p></div>
       <div class="toggle-row">스코어보드 미리보기<button class="switch ${f.scoreboard ? "on" : ""}" id="boardSw" role="switch" aria-checked="${f.scoreboard}" aria-label="스코어보드 미리보기"></button></div>
       <button class="cta" id="next">분석 시작</button>`;
@@ -970,10 +970,10 @@ function renderPanel() {
     commitTimes = () => {   // 확인을 안 눌렀어도 분석 시작 때 한 번 더 확인
       const sv = $("#stIn0").value.trim(), t = sv ? parseMSS(sv) : null;
       if (sv && (t == null || !/^\d+:\d{1,2}(\.\d+)?$/.test(sv))) { tMsg("stMsg0", "분:초로 적어 주세요 (예: 0:14)", "bad"); $("#stIn0").focus(); return false; }
-      const out = [];
-      for (const part of $("#swIn").value.split(/[,\s]+/).filter(Boolean)) {
+      const out = [], part = $("#swIn").value.trim();   // 단판이라 교대는 한 번
+      if (part) {
         const q = parseMSS(part);
-        if (q == null || !/^\d+:\d{1,2}(\.\d+)?$/.test(part)) { tMsg("swMsg", `'${esc(part)}' 를 읽지 못했어요. 분:초로 적어 주세요 (예: 3:50, 12:10)`, "bad"); $("#swIn").focus(); return false; }
+        if (q == null || !/^\d+:\d{1,2}(\.\d+)?$/.test(part)) { tMsg("swMsg", "분:초로 적어 주세요 (예: 3:50)", "bad"); $("#swIn").focus(); return false; }
         out.push(Math.max(0, q - SW_PAD));   // 그 서브보다 조금 앞을 교대 시각으로 (교대는 그 시각 뒤 서브부터)
       }
       f.start_t = t; f.switch_manual = out.sort((a, b) => a - b); saveLocal();
