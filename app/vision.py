@@ -24,7 +24,43 @@ SKELETON = [(5, 7), (7, 9), (6, 8), (8, 10), (5, 6), (5, 11), (6, 12), (11, 12),
             (11, 13), (13, 15), (12, 14), (14, 16), (0, 5), (0, 6)]
 
 
-def _session(path: Path):
+U8 = os.environ.get("BADMINTON_U8", "1") != "0"   # 전처리(float 변환 · 정규화)를 모델 안(GPU)에서
+
+
+def _u8_model(path: Path, mean=None) -> bytes:
+    """모델 앞에 전처리를 붙인 ONNX (메모리에서만): 입력 '<이름>_u8' = uint8 [N,H,W,3] BGR 그대로
+    → float · BGR→RGB · /255 · (− mean) · [N,3,H,W] → 원래 입력.
+    CPU 에서 1080p 프레임 묶음을 float32 로 바꾸던 시간(검출 샘플당 ~7ms)과 GPU 로 보내는 양(4배)을 줄인다. 결과는 같다."""
+    import onnx
+    from onnx import TensorProto, helper, numpy_helper
+    m = onnx.load(str(path))
+    g = m.graph
+    inp = g.input[0]
+    name = inp.name
+    d = inp.type.tensor_type.shape.dim
+    dim = lambda x: x.dim_param or x.dim_value   # noqa: E731
+    new = helper.make_tensor_value_info(name + "_u8", TensorProto.UINT8, [dim(d[0]), dim(d[2]), dim(d[3]), 3])
+    consts = [numpy_helper.from_array(np.array([2, 1, 0], np.int64), name + "_bgr2rgb"),
+              numpy_helper.from_array(np.array(1 / 255.0, np.float32), name + "_scale")]
+    nodes = [helper.make_node("Cast", [new.name], [name + "_f"], to=TensorProto.FLOAT),
+             helper.make_node("Gather", [name + "_f", name + "_bgr2rgb"], [name + "_rgb"], axis=3),
+             helper.make_node("Mul", [name + "_rgb", name + "_scale"], [name + "_s"])]
+    last = name + "_s"
+    if mean is not None:
+        consts.append(numpy_helper.from_array(np.asarray(mean, np.float32).reshape(1, 1, 1, 3), name + "_mean"))
+        nodes.append(helper.make_node("Sub", [last, name + "_mean"], [name + "_m"])); last = name + "_m"
+    nodes.append(helper.make_node("Transpose", [last], [name], perm=[0, 3, 1, 2]))
+    g.initializer.extend(consts)
+    old = list(g.node)
+    del g.node[:]
+    g.node.extend(nodes + old)
+    g.input.remove(inp)
+    g.input.insert(0, new)
+    return m.SerializeToString()
+
+
+def _session(path: Path, u8_mean=False):
+    """u8_mean: False = 원래 float 입력 · None = uint8 입력 (/255) · 배열 = uint8 입력 (/255 − 평균)"""
     import onnxruntime as ort
     if not getattr(_session, "_preloaded", False):
         try:  # pip로 설치된 CUDA/cuDNN(.venv/.../nvidia) 라이브러리를 먼저 로드
@@ -37,7 +73,8 @@ def _session(path: Path):
     so = ort.SessionOptions()
     so.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
     so.log_severity_level = 3
-    return ort.InferenceSession(str(path), so, providers=providers)
+    src = str(path) if u8_mean is False else _u8_model(path, u8_mean)
+    return ort.InferenceSession(src, so, providers=providers)
 
 
 def nms(boxes: np.ndarray, scores: np.ndarray, iou: float) -> list[int]:
@@ -62,11 +99,13 @@ class Detector:
     def __init__(self, path: Path = DET_PATH):
         if not path.exists():
             raise FileNotFoundError(f"{path} 없음. 먼저 `python tools/export_detector.py` 실행")
-        self.sess = _session(path)
+        self.u8 = U8
+        self.sess = _session(path, None if U8 else False)
         meta = self.sess.get_modelmeta().custom_metadata_map
         self.names = json.loads(meta.get("names", '["person"]'))
-        shp = self.sess.get_inputs()[0].shape
-        self.h, self.w = int(shp[2]), int(shp[3])
+        inp = self.sess.get_inputs()[0]
+        self.in_name, shp = inp.name, inp.shape
+        self.h, self.w = (int(shp[1]), int(shp[2])) if U8 else (int(shp[2]), int(shp[3]))
         self.person = self.names.index("person") if "person" in self.names else 0
 
     def letterbox(self, img):
@@ -81,15 +120,26 @@ class Detector:
     def cls_id(self, name: str) -> int:
         return self.names.index(name)
 
-    def detect(self, frames, classes, conf=0.25, iou=0.5):
-        """여러 클래스 검출. frames: BGR 리스트 → 각 프레임의 [N,6] (x1,y1,x2,y2,score,cls)."""
-        batch, metas = [], []
+    def _prep(self, frames):
+        """프레임 묶음 → 모델 입력 · (비율, 왼쪽, 위, W, H) 목록"""
+        metas = []
+        if self.u8:   # uint8 BGR 그대로 (float 변환·정규화는 모델 안 GPU 에서)
+            x = np.empty((len(frames), self.h, self.w, 3), np.uint8)
+            for i, f in enumerate(frames):
+                lb, r, l, t = self.letterbox(f)
+                x[i] = lb; metas.append((r, l, t, f.shape[1], f.shape[0]))
+            return x, metas
+        batch = []
         for f in frames:
             lb, r, l, t = self.letterbox(f)
             batch.append(lb[:, :, ::-1].transpose(2, 0, 1))
             metas.append((r, l, t, f.shape[1], f.shape[0]))
-        x = np.ascontiguousarray(np.stack(batch), dtype=np.float32) / 255.0
-        out = self.sess.run(None, {"images": x})[0]
+        return np.ascontiguousarray(np.stack(batch), dtype=np.float32) / 255.0, metas
+
+    def detect(self, frames, classes, conf=0.25, iou=0.5):
+        """여러 클래스 검출. frames: BGR 리스트 → 각 프레임의 [N,6] (x1,y1,x2,y2,score,cls)."""
+        x, metas = self._prep(frames)
+        out = self.sess.run(None, {self.in_name: x})[0]
         res = []
         for pred, (r, l, t, W, H) in zip(out, metas):
             rows = []
@@ -114,13 +164,8 @@ class Detector:
         """frames: BGR 이미지 리스트 → 각 프레임의 [N,5] (x1,y1,x2,y2,score)."""
         single = isinstance(frames, np.ndarray)
         frames = [frames] if single else frames
-        batch, metas = [], []
-        for f in frames:
-            lb, r, l, t = self.letterbox(f)
-            batch.append(lb[:, :, ::-1].transpose(2, 0, 1))
-            metas.append((r, l, t, f.shape[1], f.shape[0]))
-        x = np.ascontiguousarray(np.stack(batch), dtype=np.float32) / 255.0
-        out = self.sess.run(None, {"images": x})[0]
+        x, metas = self._prep(frames)
+        out = self.sess.run(None, {self.in_name: x})[0]
         res = []
         for pred, (r, l, t, W, H) in zip(out, metas):
             score = pred[:, 4] * pred[:, 5 + self.person]
@@ -150,9 +195,11 @@ class Pose:
             if not cands:
                 raise FileNotFoundError(f"{POSE_DIR}에 pose onnx 없음")
             path = cands[0]
-        self.sess = _session(path)
-        shp = self.sess.get_inputs()[0].shape
-        self.ih, self.iw = int(shp[2]), int(shp[3])  # 256, 192
+        self.u8 = U8
+        self.sess = _session(path, self.MEAN if U8 else False)
+        inp = self.sess.get_inputs()[0]
+        self.in_name, shp = inp.name, inp.shape
+        self.ih, self.iw = (int(shp[1]), int(shp[2])) if U8 else (int(shp[2]), int(shp[3]))  # 256, 192
         self.name = path.name
 
     def _affine(self, box, scale_mult=1.25):
@@ -181,7 +228,7 @@ class Pose:
             for b in boxes:
                 M, info = self._affine(b)
                 c = cv2.warpAffine(img, M, (self.iw, self.ih), flags=cv2.INTER_LINEAR)
-                crops.append((c[:, :, ::-1].astype(np.float32) / 255.0 - self.MEAN).transpose(2, 0, 1)); infos.append(info)
+                crops.append(c if self.u8 else (c[:, :, ::-1].astype(np.float32) / 255.0 - self.MEAN).transpose(2, 0, 1)); infos.append(info)
         n = len(crops)
         if n == 0:
             return [np.zeros((0, 17, 3), np.float32) for _ in items]
@@ -192,8 +239,8 @@ class Pose:
             chunk = np.stack(crops[i:i + batch])
             m = len(chunk)
             if m < batch:
-                chunk = np.concatenate([chunk, np.zeros((batch - m, *chunk.shape[1:]), np.float32)])
-            hms.append(self.sess.run(None, {"input": np.ascontiguousarray(chunk)})[0][:m])
+                chunk = np.concatenate([chunk, np.zeros((batch - m, *chunk.shape[1:]), chunk.dtype)])
+            hms.append(self.sess.run(None, {self.in_name: np.ascontiguousarray(chunk)})[0][:m])
         hm = np.concatenate(hms)
         _, k, hh, hw = hm.shape
         flat = hm.reshape(n, k, -1)
