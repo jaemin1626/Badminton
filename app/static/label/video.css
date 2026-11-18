@@ -37,8 +37,11 @@ body.vl{--tA:#4f9bff;--tB:#ff6a55;--end:#c8f560;--sRest:#a08cff;--sShuttle:#ffc2
 .act small{font:400 11px "Noto Sans KR",sans-serif;opacity:.8;min-height:0}
 .act small:empty{display:none}
 .act kbd{position:absolute;left:6px;top:5px;font:10.5px var(--mono);min-width:18px;padding:1px 4px;border-radius:4px;background:var(--panel2);border:1px solid var(--line);color:var(--muted);text-align:center}
-.act.A{border-bottom:4px solid var(--tA)} .act.B{border-bottom:4px solid var(--tB)} .act.E{border-bottom:4px solid var(--end)}
-.act.rest{border-bottom:4px solid var(--sRest)} .act.shuttle{border-bottom:4px solid var(--sShuttle)} .act.protest{border-bottom:4px solid var(--sProtest)} .act.let{border-bottom:4px solid var(--sLet)}
+/* 종류 색은 글자 앞 작은 점으로만 (예전 아래 색 띠는 구간을 닫은 뒤에도 '켜져 있음'처럼 보였음). 구간이 열린 동안만 버튼 전체를 색으로 */
+.act.A{--c:var(--tA)} .act.B{--c:var(--tB)} .act.E{--c:var(--end)}
+.act > .lb::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--c);margin-right:7px;vertical-align:1px}
+.act.stop.open > .lb::before{background:#111}
+.act.rest{--c:var(--sRest)} .act.shuttle{--c:var(--sShuttle)} .act.protest{--c:var(--sProtest)} .act.let{--c:var(--sLet)}
 .act.stop.open{color:#111}
 .act.rest.open{background:var(--sRest)} .act.shuttle.open{background:var(--sShuttle)} .act.protest.open{background:var(--sProtest)} .act.let.open{background:var(--sLet)}
 .act.stop.open{animation:actPulse 1.6s ease-in-out infinite}
