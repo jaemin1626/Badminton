@@ -328,7 +328,10 @@ function drawTimeline(t) {
   const sEnd = x => x.t1 ?? Math.max(x.t0, t);   // 아직 끝을 안 찍었으면 지금까지
   // 전체
   { const [g, w, h] = fitCanvas($("#tlAll")); g.clearRect(0, 0, w, h); const x = s => s / d * w;
-    S.stops.forEach(s_ => { g.fillStyle = COL[s_.kind] + "88"; g.fillRect(x(s_.t0), 0, Math.max(2, x(sEnd(s_)) - x(s_.t0)), 4); });
+    S.stops.forEach(s_ => {   // 서브·랠리와 같은 모양: 시작 눈금 + 아래 띠
+      g.fillStyle = COL[s_.kind] + "55"; g.fillRect(x(s_.t0), h - 9, Math.max(1, x(sEnd(s_)) - x(s_.t0)), 6);
+      g.fillStyle = COL[s_.kind]; g.fillRect(x(s_.t0) - 1, 5, 2, h - 14);
+    });
     ms.forEach((m, i) => {
       const c = m.server ? COL[m.server] : COL.mute;
       if (m.end != null) { g.fillStyle = c + "55"; g.fillRect(x(m.t), h - 9, Math.max(1, x(m.end) - x(m.t)), 6); }
@@ -340,16 +343,17 @@ function drawTimeline(t) {
   // 근처 20초
   { const [g, w, h] = fitCanvas($("#tlZoom")); g.clearRect(0, 0, w, h);
     const [z0, z1] = zoomRange(t), x = s => (s - z0) / (z1 - z0) * w;
-    S.stops.forEach(s_ => {
-      if (sEnd(s_) < z0 || s_.t0 > z1) return;
-      const X0 = Math.max(0, x(s_.t0)), X1 = Math.min(w, x(sEnd(s_)));
-      g.fillStyle = COL[s_.kind] + "26"; g.fillRect(X0, 0, X1 - X0, h);
-      g.fillStyle = COL[s_.kind]; g.fillRect(X0, 0, X1 - X0, 3);
-      g.font = "bold 11px 'Noto Sans KR',sans-serif"; g.fillText(STOP[s_.kind].name + (s_.t1 == null ? " …" : ""), X0 + 4, 38);
-      g.font = "10px ui-monospace,monospace";
-    });
     g.fillStyle = COL.mute; g.font = "10px ui-monospace,monospace"; g.textBaseline = "top";
     for (let s = Math.ceil(z0); s <= z1; s++) { const X = x(s); g.fillStyle = s % 5 ? "#ffffff14" : "#ffffff33"; g.fillRect(X, h - (s % 5 ? 6 : 10), 1, s % 5 ? 6 : 10); if (s % 5 === 0) { g.fillStyle = COL.mute; g.fillText(fmt0(s), X + 3, h - 12); } }
+    S.stops.forEach((s_, i) => {   // 서브·랠리와 같은 모양: 시작 막대 + 이름, 구간 띠, 끝 선
+      if (sEnd(s_) < z0 || s_.t0 > z1) return;
+      const c = COL[s_.kind];
+      g.fillStyle = c + "33"; g.fillRect(x(s_.t0), 8, x(sEnd(s_)) - x(s_.t0), 26);
+      if (s_.t1 != null) { g.fillStyle = c; g.fillRect(x(s_.t1) - 1, 6, 2, 30); }
+      g.fillStyle = c; g.fillRect(x(s_.t0) - 1.5, 4, 3, 34);
+      g.font = "bold 12px 'Noto Sans KR',sans-serif"; g.fillStyle = i === S.selStop ? COL.wood : "#fff";
+      g.fillText(STOP[s_.kind].name + (s_.t1 == null ? " …" : ""), x(s_.t0) + 5, 16); g.font = "10px ui-monospace,monospace";
+    });
     ms.forEach((m, i) => {
       if ((m.end ?? m.t) < z0 || m.t > z1) return;
       const c = m.server ? COL[m.server] : COL.mute;
