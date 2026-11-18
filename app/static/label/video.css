@@ -1,5 +1,5 @@
 /* Smash Label — 영상 라벨 (서브 A/B · 랠리 끝 E 만). 색·상단·버튼은 lab.css 를 그대로 쓴다. */
-body.vl{--tA:#4f9bff;--tB:#ff6a55;--end:#c8f560;height:100vh;display:flex;flex-direction:column;overflow:hidden}
+body.vl{--tA:#4f9bff;--tB:#ff6a55;--end:#c8f560;--sRest:#a08cff;--sShuttle:#ffc24d;--sProtest:#ff7fd0;height:100vh;display:flex;flex-direction:column;overflow:hidden}
 .vl .seg.kind{display:flex;gap:2px;background:var(--panel);border-radius:9px;padding:3px}
 .vl .save{font:12px var(--mono);color:var(--muted)}
 .vl .save.bad{color:var(--rejB)}
@@ -23,6 +23,21 @@ body.vl{--tA:#4f9bff;--tB:#ff6a55;--end:#c8f560;height:100vh;display:flex;flex-d
 .vl-flash{position:absolute;right:16px;top:14px;font:800 30px "Barlow Condensed","Noto Sans KR",sans-serif;padding:4px 16px;border-radius:10px;opacity:0;transition:opacity .35s;pointer-events:none}
 .vl-flash.show{opacity:1;transition:none}
 .vl-flash.A{background:var(--tA);color:#08121f} .vl-flash.B{background:var(--tB);color:#1f0b06} .vl-flash.E{background:var(--end);color:#152000} .vl-flash.X{background:#000c;color:var(--text)}
+.vl-flash.rest{background:var(--sRest);color:#140d2b} .vl-flash.shuttle{background:var(--sShuttle);color:#2b1d00} .vl-flash.protest{background:var(--sProtest);color:#2b0720}
+.vl-board .ft .st{font-weight:700}
+
+/* 기록 버튼 (단축키와 같은 일) */
+.vl-acts{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.vl-acts .sep{width:1px;height:22px;background:var(--line);margin:0 4px}
+.act{display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 12px;border-radius:9px;border:1px solid var(--line);background:var(--panel);color:var(--text);font:600 13px "Noto Sans KR",sans-serif;cursor:pointer}
+.act:hover{background:var(--panel2)}
+.act kbd{font:11px var(--mono);min-width:18px;padding:1px 4px;border-radius:4px;background:var(--panel2);border:1px solid var(--line);color:var(--muted);text-align:center}
+.act.A{border-left:4px solid var(--tA)} .act.B{border-left:4px solid var(--tB)} .act.E{border-left:4px solid var(--end)}
+.act.rest{border-left:4px solid var(--sRest)} .act.shuttle{border-left:4px solid var(--sShuttle)} .act.protest{border-left:4px solid var(--sProtest)}
+.act.stop.open{color:#111}
+.act.rest.open{background:var(--sRest)} .act.shuttle.open{background:var(--sShuttle)} .act.protest.open{background:var(--sProtest)}
+.act.stop.open kbd{background:#0002;color:#111;border-color:#0003}
+.act:disabled{opacity:.35;cursor:not-allowed}
 
 .vl-ctrl{display:flex;align-items:center;gap:6px}
 .vl-ctrl .b{min-width:44px;height:34px}
@@ -62,6 +77,27 @@ body.vl{--tA:#4f9bff;--tB:#ff6a55;--end:#c8f560;height:100vh;display:flex;flex-d
 .pmsg .ok{color:var(--ok)} .pmsg .ng{color:var(--rejC)}
 .done{width:100%;height:40px}
 .done.saved{background:transparent;color:var(--ok);border-color:var(--ok)}
+
+/* 중단 구간 */
+.stops-card{padding:12px 8px 8px 12px;max-height:28vh;display:flex;flex-direction:column}
+.lh-hint{font-size:11px;color:var(--muted)}
+#stops{list-style:none;margin:0;padding:0 4px 0 0;overflow-y:auto}
+#stops li{display:grid;grid-template-columns:72px 1fr auto 24px;align-items:center;gap:6px;padding:5px 4px;border-radius:8px;cursor:pointer;border:1px solid transparent}
+#stops li:hover{background:var(--panel2)}
+#stops li.sel{border-color:var(--wood);background:var(--panel2)}
+#stops li.now{background:#2a332f}
+#stops .kind{border:0;border-radius:6px;height:24px;font:700 12px "Noto Sans KR",sans-serif;color:#111;cursor:pointer}
+#stops .kind.rest{background:var(--sRest)} #stops .kind.shuttle{background:var(--sShuttle)} #stops .kind.protest{background:var(--sProtest)}
+#stops .tt{font:600 13px var(--mono)}
+#stops .tt small{font:400 10.5px var(--mono);color:var(--muted);margin-left:6px}
+#stops .tt .open{color:var(--rejC);font-family:"Noto Sans KR",sans-serif;font-size:12px}
+#stops .fix{display:flex;gap:2px}
+#stops .fix button{border:1px solid var(--line);background:var(--panel);border-radius:5px;font:11px "Noto Sans KR",sans-serif;padding:2px 6px;cursor:pointer;color:var(--muted)}
+#stops .fix button:hover{color:var(--text)}
+#stops .del{border:0;background:none;color:var(--muted);font-size:16px;cursor:pointer;border-radius:5px}
+#stops .del:hover{color:var(--rejB);background:#ff5d6c1a}
+#stops .empty{display:block;color:var(--muted);text-align:center;padding:10px;cursor:default;font-size:12.5px;line-height:1.8}
+#stops .empty:hover{background:none}
 
 .list{flex:1;min-height:0;display:flex;flex-direction:column;padding:12px 8px 8px 12px}
 .lh{display:flex;align-items:center;justify-content:space-between;padding-right:8px}

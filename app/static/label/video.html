@@ -48,6 +48,16 @@
       </div>
     </div>
 
+    <div class="vl-acts" id="acts">
+      <button class="act A" data-act="A" title="지금 순간 팀 A 서브 (A)"><kbd>A</kbd><span id="aA">팀 A</span> 서브</button>
+      <button class="act B" data-act="B" title="지금 순간 팀 B 서브 (B)"><kbd>B</kbd><span id="aB">팀 B</span> 서브</button>
+      <button class="act E" data-act="E" title="바로 앞 서브의 랠리가 끝난 순간 (E)"><kbd>E</kbd>랠리 끝</button>
+      <span class="sep"></span>
+      <button class="act stop rest" data-stop="rest" title="휴식 구간 시작 · 끝 (R)"><kbd>R</kbd><span class="lb">휴식</span></button>
+      <button class="act stop shuttle" data-stop="shuttle" title="콕 교체 구간 시작 · 끝 (C)"><kbd>C</kbd><span class="lb">콕 교체</span></button>
+      <button class="act stop protest" data-stop="protest" title="항의 구간 시작 · 끝 (P)"><kbd>P</kbd><span class="lb">항의</span></button>
+    </div>
+
     <div class="vl-tl">
       <canvas id="tlAll" height="34" aria-label="전체 타임라인 · 눌러서 이동"></canvas>
       <canvas id="tlZoom" height="54" aria-label="지금 근처 20초 · 눌러서 이동"></canvas>
@@ -57,6 +67,7 @@
       <span><kbd>A</kbd> <i class="dA"></i><b id="kA">팀 A</b> 서브</span>
       <span><kbd>B</kbd> <i class="dB"></i><b id="kB">팀 B</b> 서브</span>
       <span><kbd>E</kbd> 랠리 끝</span>
+      <span><kbd>R</kbd><kbd>C</kbd><kbd>P</kbd> 휴식·콕 교체·항의 (시작에 한 번, 끝에 한 번)</span>
       <span class="sep"></span>
       <span><kbd>Space</kbd> 재생</span>
       <span><kbd>←</kbd><kbd>→</kbd> 1초</span>
@@ -80,6 +91,11 @@
       <div class="prog"><i id="pFill"></i></div>
       <p class="pmsg" id="pMsg"></p>
       <button class="btn primary done" id="doneBtn">완료로 저장</button>
+    </div>
+
+    <div class="card stops-card">
+      <div class="lh"><h2>중단 구간 <span class="tag" id="stCnt">0</span></h2><span class="lh-hint">경기가 멈춘 구간 · 점수 안 바뀜</span></div>
+      <ol id="stops"></ol>
     </div>
 
     <div class="card list">
