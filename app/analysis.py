@@ -960,6 +960,7 @@ class Match:
         self.started = False
         self.server = s.get("first", "A")
         self.over = False
+        self.last_box = None   # 직전에 센 서브의 (서브 팀, 확실한 칸) — 같은 팀 연속 서브가 같은 칸인지 보는 데
         # 코트 교대 시각(초) 목록. None이면 규칙대로 점수(11·13점 등)로 바꾼다
         sw = s.get("switch_times")
         self.fixed_sw = sorted(float(x) for x in sw) if isinstance(sw, (list, tuple)) and len(sw) else None
@@ -1179,6 +1180,9 @@ PS_W = 1.5          # 상태 모델 서브 확률(p_serve) 무게: 쓰면 PS_W·
 PS_MIN = 0.02       # 확률을 이보다 작게는 안 씀 (한 후보가 흐름 전체를 막지 않게)
 SKIP_COST = 4.0      # 최종 점수에 맞추려고 서브 하나를 '가짜'로 뺄 때 log-확률 감점 (짝/홀 어긋남 하나보다 크게)
 PARITY_PENALTY = 2.2   # 서브 위치가 점수 짝/홀과 다를 때 log-확률 감점
+# 같은 팀이 연달아 서브했는데(그 팀이 득점 → 칸이 바뀌어야 함) 두 서브 모두 서버·리시버 칸 판정이 같은 칸으로 일치하면,
+# 둘을 함께 세는 흐름에 감점. 앞·뒤 중 어느 쪽이 가짜인지 모르니 둘 다 의심 → 하나를 빼면 감점이 사라짐 (다른 근거로 고름)
+SAME_BOX_PEN = 2.0     # 정답 9개 영상: 2.0 까지는 그대로, 2.5 부터 화질 낮은 2016 영상(칸 판정 쌍 10개 중 3개 틀림)이 나빠짐
 BEAM = 64
 
 
@@ -1234,6 +1238,16 @@ def _ev_loglik(ev: dict, mm: "Match", team: str) -> float:
     return lp
 
 
+def _sure_box(ev: dict, side: str):
+    """서버가 side 쪽일 때 서버 칸 판정과 리시버 칸 판정이 같으면 그 칸 (정답 영상에서 97.5% 맞음), 아니면 None"""
+    if float(ev.get("view", 1.0)) < 0.6:
+        return None
+    rb = _ev_box(ev, side)
+    r = _role_pick(ev, side, "srv")
+    sb = r[0] if r is not None else (ev.get("boxes") or {}).get(side)
+    return rb if rb is not None and rb == sb else None
+
+
 def _box_rel(ev: dict, side: str, role: str = "rcv") -> float:
     """그 쪽 서버·리시버 칸 판정을 믿을 정도 (0~1). 센터라인에 붙어 있을수록, 화면에서 작을수록(멀수록) 낮다.
     위치 오차(m) ≈ BOX_PX 픽셀 × (키 1.7 m / 박스 키 px). 이상한 박스면 크게 낮춘다. 재료가 없으면(예전 결과) 1.
@@ -1256,7 +1270,7 @@ def _box_rel(ev: dict, side: str, role: str = "rcv") -> float:
 
 def _state_key(m: "Match"):
     return (m.score["A"], m.score["B"], m.game, m.server, m.side["A"], m.started, m.switched_mid,
-            tuple((g["A"], g["B"]) for g in m.games))
+            tuple((g["A"], g["B"]) for g in m.games), m.last_box)
 
 
 SWITCH_SCORE_TOL = 1   # 옷 색으로 찾은 교대 직후 서브 점수가 교대 점수(11·13 등)와 이만큼 넘게 다르면 버리고 점수 규칙으로
@@ -1385,6 +1399,10 @@ def _score_events(events: list, setup: dict, sides: dict):
                     mm.started = True
                     mm.server = team
                     l2 = lp + (_ev_loglik(ev, mm, team) if not ev.get("override") else 0.0) - (NO_RALLY_USE if weak(ev) else 0.0)
+                    sb = _sure_box(ev, mm.side[team])
+                    if SAME_BOX_PEN > 0 and sb is not None and m.last_box == (team, sb) and not ev.get("override"):
+                        l2 -= SAME_BOX_PEN
+                    mm.last_box = (team, sb) if sb is not None else None
                     if soft(ev):
                         l2 += PS_W * math.log(max(float(ev["p_serve"]), PS_MIN))
                 k = _state_key(mm) + ((len(ch),) if fin else ())
