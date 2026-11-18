@@ -42,6 +42,7 @@
       <button class="b" data-d="1" title="1초 앞으로 (→)">+1s</button>
       <button class="b" data-d="5" title="5초 앞으로 (Shift+→)">+5s</button>
       <span class="num" id="clock">0:00.0 / 0:00</span>
+      <button class="b acts-tg" id="actsTg" aria-controls="acts" aria-expanded="true" title="기록 버튼 보이기 · 숨기기">기록 버튼 숨기기</button>
       <div class="spacer"></div>
       <div class="speed" id="speed" role="group" aria-label="재생 속도">
         <button data-r="0.5">0.5×</button><button data-r="1" class="on">1×</button><button data-r="1.5">1.5×</button><button data-r="2">2×</button>
@@ -49,13 +50,17 @@
     </div>
 
     <div class="vl-acts" id="acts">
-      <button class="act A" data-act="A" title="지금 순간 팀 A 서브 (A)"><kbd>A</kbd><span id="aA">팀 A</span> 서브</button>
-      <button class="act B" data-act="B" title="지금 순간 팀 B 서브 (B)"><kbd>B</kbd><span id="aB">팀 B</span> 서브</button>
-      <button class="act E" data-act="E" title="바로 앞 서브의 랠리가 끝난 순간 (E)"><kbd>E</kbd>랠리 끝</button>
-      <span class="sep"></span>
-      <button class="act stop rest" data-stop="rest" title="휴식 구간 시작 · 끝 (R)"><kbd>R</kbd><span class="lb">휴식</span></button>
-      <button class="act stop shuttle" data-stop="shuttle" title="콕 교체 구간 시작 · 끝 (C)"><kbd>C</kbd><span class="lb">콕 교체</span></button>
-      <button class="act stop protest" data-stop="protest" title="항의 구간 시작 · 끝 (P)"><kbd>P</kbd><span class="lb">항의</span></button>
+      <div class="grp">
+        <button class="act A" data-act="A" title="지금 순간 팀 A 서브 (A)"><kbd>A</kbd><span class="lb"><span id="aA">팀 A</span> 서브</span></button>
+        <button class="act B" data-act="B" title="지금 순간 팀 B 서브 (B)"><kbd>B</kbd><span class="lb"><span id="aB">팀 B</span> 서브</span></button>
+        <button class="act E" data-act="E" title="바로 앞 서브의 랠리가 끝난 순간 (E)"><kbd>E</kbd><span class="lb">랠리 끝</span></button>
+      </div>
+      <div class="grp stops-grp">
+        <button class="act stop shuttle" data-stop="shuttle" title="콕 교체: 시작에 한 번, 끝에 한 번 (C)"><kbd>C</kbd><span class="lb">콕 교체</span><small></small></button>
+        <button class="act stop protest" data-stop="protest" title="항의: 시작에 한 번, 끝에 한 번 (P)"><kbd>P</kbd><span class="lb">항의</span><small></small></button>
+        <button class="act stop let" data-stop="let" title="콕 넘어옴(옆 코트 셔틀 → 다시 서브): 시작에 한 번, 끝에 한 번 (L)"><kbd>L</kbd><span class="lb">콕 넘어옴</span><small></small></button>
+        <button class="act stop rest" data-stop="rest" title="휴식(물 마시기): 시작에 한 번, 끝에 한 번 (R)"><kbd>R</kbd><span class="lb">휴식</span><small></small></button>
+      </div>
     </div>
 
     <div class="vl-tl">
@@ -67,7 +72,7 @@
       <span><kbd>A</kbd> <i class="dA"></i><b id="kA">팀 A</b> 서브</span>
       <span><kbd>B</kbd> <i class="dB"></i><b id="kB">팀 B</b> 서브</span>
       <span><kbd>E</kbd> 랠리 끝</span>
-      <span><kbd>R</kbd><kbd>C</kbd><kbd>P</kbd> 휴식·콕 교체·항의 (시작에 한 번, 끝에 한 번)</span>
+      <span><kbd>C</kbd><kbd>P</kbd><kbd>L</kbd><kbd>R</kbd> 콕 교체·항의·콕 넘어옴·휴식 (시작에 한 번, 끝에 한 번)</span>
       <span class="sep"></span>
       <span><kbd>Space</kbd> 재생</span>
       <span><kbd>←</kbd><kbd>→</kbd> 1초</span>

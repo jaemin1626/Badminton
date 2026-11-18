@@ -614,13 +614,13 @@ def evaluate(pred: list[float], truth: list[float], pairs: list | None = None) -
 LABELS = DATA.parent / "labels"   # data/labels/<영상 이름>.json : 같은 이름 영상을 다시 올려도 정답을 다시 쓴다
 
 
-STOP_KINDS = ("rest", "shuttle", "protest")   # 중단 구간 종류: 휴식 · 콕 교체 · 항의
+STOP_KINDS = ("shuttle", "protest", "let", "rest")   # 중단 구간 종류: 콕 교체 · 항의 · 콕 넘어옴(옆 코트 셔틀 → 다시 서브) · 휴식
 
 
 class TruthReq(BaseModel):
     marks: list[dict] = Field(default_factory=list)   # [{t, server: 'A'|'B' (이 서브를 넣은 팀 = 직전 랠리 득점 팀), win_auto, spot: 'far-L'|'far-R'|'near-L'|'near-R', end: 랠리 끝 시각, note, src: 'auto', stage, reason, ok}]
     final: dict | None = None                          # 최종 점수 {A, B}
-    stops: list[dict] | None = None                    # 중단 구간 [{t0, t1(열려 있으면 None), kind: rest 휴식 · shuttle 콕 교체 · protest 항의}]. None 이면 저장된 것 유지
+    stops: list[dict] | None = None                    # 중단 구간 [{t0, t1(열려 있으면 None), kind: shuttle 콕 교체 · protest 항의 · let 콕 넘어옴 · rest 휴식}]. None 이면 저장된 것 유지
     finalized: bool = False                            # '최종 정답 저장'을 눌렀는지
     base: float | None = None                          # 이 탭이 불러온(마지막으로 저장한) 시각. 그 뒤 다른 탭이 저장했으면 덮어쓰지 않는다
 

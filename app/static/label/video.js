@@ -1,6 +1,6 @@
 /* Smash Label · 영상 라벨
    하는 일: 서브하는 순간 A/B (서브 넣은 팀 = 직전 랠리 득점 팀), 랠리가 끝나는 순간 E, 최종 점수,
-   경기가 멈춘 중단 구간 R 휴식 · C 콕 교체 · P 항의 (시작에 한 번, 끝에 한 번). 키와 버튼 둘 다.
+   경기가 멈춘 중단 구간 C 콕 교체 · P 항의 · L 콕 넘어옴 · R 휴식 (시작에 한 번, 끝에 한 번). 키와 버튼 둘 다.
    저장은 /api/lab/{vid}/truth (예전 정답 입력과 같은 파일). 추적이 없어도 된다. */
 "use strict";
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
@@ -13,8 +13,10 @@ const V = () => $("#vid");
 
 const S = { vid: null, meta: null, names: { A: "팀 A", B: "팀 B" }, marks: [], final: null, finalized: false,
   saved: null, stale: false, sel: -1, undo: [], loaded: false, stops: [], selStop: -1 };
-const STOP = { rest: { name: "휴식", key: "R" }, shuttle: { name: "콕 교체", key: "C" }, protest: { name: "항의", key: "P" } };
-const STOP_ORDER = ["rest", "shuttle", "protest"];
+// doing = 시작을 누른 뒤(구간이 열린 동안) 버튼 · 스코어보드에 보이는 말
+const STOP = { shuttle: { name: "콕 교체", key: "C", doing: "콕 교체 중..." }, protest: { name: "항의", key: "P", doing: "항의 중..." },
+  let: { name: "콕 넘어옴", key: "L", doing: "콕 넘어옴..." }, rest: { name: "휴식", key: "R", doing: "휴식(물 마시는 중)..." } };
+const STOP_ORDER = ["shuttle", "protest", "let", "rest"];
 const stopAt = t => S.stops.find(x => t >= x.t0 && (x.t1 == null ? true : t <= x.t1));
 
 async function api(url, opt = {}) {
@@ -161,7 +163,7 @@ function stopKey(kind) {
   if (inside) { toast(`이미 ${STOP[inside.kind].name} 구간 안이에요 · 오른쪽 목록에서 고치세요`, true); return; }
   const x = { t0: now, t1: null, kind };
   edit(() => { S.stops.push(x); S.selStop = S.stops.length - 1; S.sel = -1; }, true);
-  flash(kind, `${K.name} 시작 · 끝나면 ${K.key}`);
+  flash(kind, K.doing);
 }
 function setStop(i, fn) { const x = S.stops[i]; if (!x) return; edit(() => { fn(x); S.selStop = i; S.sel = -1; }, true); }
 function delStop(i) {
@@ -270,18 +272,19 @@ function renderStops(now) {
   $$("#acts [data-stop]").forEach(b => {
     const k = b.dataset.stop, on = open?.kind === k;
     b.classList.toggle("open", on); b.disabled = !!open && !on;
-    b.querySelector(".lb").textContent = on ? `${STOP[k].name} 끝` : STOP[k].name;
+    b.querySelector(".lb").textContent = on ? STOP[k].doing : STOP[k].name;
+    b.querySelector("small").textContent = on ? `${fmt(open.t0)}부터 · 다시 누르면 저장` : "";
   });
   $("#stops").innerHTML = st.map((x, i) => `<li class="${i === S.selStop ? "sel" : ""} ${now >= x.t0 && (x.t1 == null || now <= x.t1) ? "now" : ""}" data-i="${i}">
       <button class="kind ${x.kind}" title="눌러서 종류 바꾸기">${STOP[x.kind].name}</button>
       <span class="tt">${fmt(x.t0)} → ${x.t1 != null ? `${fmt(x.t1)}<small>${(x.t1 - x.t0).toFixed(1)}s</small>` : `<span class="open">끝 안 찍음 (${STOP[x.kind].key})</span>`}</span>
       <span class="fix"><button data-f="t0" title="시작을 지금 시각으로">시작=지금</button><button data-f="t1" title="끝을 지금 시각으로">끝=지금</button></span>
       <button class="del" title="지우기 (Del)" aria-label="${i + 1}번 중단 구간 지우기">×</button></li>`).join("")
-    || `<li class="empty">경기가 멈추면 시작에 <kbd>R</kbd> 휴식 · <kbd>C</kbd> 콕 교체 · <kbd>P</kbd> 항의<br>다시 시작하기 전에 같은 키로 끝</li>`;
+    || `<li class="empty">경기가 멈추면 시작에 <kbd>C</kbd> 콕 교체 · <kbd>P</kbd> 항의 · <kbd>L</kbd> 콕 넘어옴 · <kbd>R</kbd> 휴식<br>다시 시작하기 전에 같은 키(버튼)로 끝 · 저장</li>`;
   $$("#stops li[data-i]").forEach(li => {
     const i = +li.dataset.i;
     li.onclick = () => { S.selStop = i; S.sel = -1; V().currentTime = Math.max(0, S.stops[i].t0 - 1); render(); };
-    li.querySelector(".kind").onclick = e => { e.stopPropagation(); setStop(i, x => { x.kind = STOP_ORDER[(STOP_ORDER.indexOf(x.kind) + 1) % 3]; }); };
+    li.querySelector(".kind").onclick = e => { e.stopPropagation(); setStop(i, x => { x.kind = STOP_ORDER[(STOP_ORDER.indexOf(x.kind) + 1) % STOP_ORDER.length]; }); };
     li.querySelectorAll("[data-f]").forEach(b => b.onclick = e => {
       e.stopPropagation(); const now = r2(V().currentTime), x = S.stops[i];
       if (b.dataset.f === "t0") { if (x.t1 != null && now >= x.t1 - 0.2) { toast("시작은 끝보다 앞이어야 해요", true); return; } setStop(i, x => { x.t0 = now; }); }
@@ -304,7 +307,7 @@ function drawBoard(t) {
   const row = k => `<div class="r ${k}"><i></i><span class="nm">${esc(nm(k))}</span>${srv === k ? '<span class="sv">● 서브</span>' : ""}<b>${k === "A" ? a : b}</b></div>`;
   const ft = cur < 0 ? "첫 서브 전"
     : `${cur + 1}번 서브${m.end != null ? (inRally ? " · 랠리 중" : " · 랠리 끝남") : ""}` + (!srv ? ' · <span class="q">팀 없음</span>' : m.win_auto ? ' · <span class="q">자동·확인 전</span>' : "") + (unk ? ` · <span class="q">앞에 팀 없는 서브 ${unk}개</span>` : "");
-  const sft = sx ? ` · <span class="st" style="color:var(--s${sx.kind[0].toUpperCase() + sx.kind.slice(1)})">${STOP[sx.kind].name} 중</span>` : "";
+  const sft = sx ? ` · <span class="st" style="color:var(--s${sx.kind[0].toUpperCase() + sx.kind.slice(1)})">${sx.t1 == null ? STOP[sx.kind].doing : STOP[sx.kind].name + " 구간"}</span>` : "";
   $("#board").innerHTML = `${row("A")}${row("B")}<div class="ft">${ft}${sft}</div>`;
 }
 
@@ -320,7 +323,7 @@ function css(v) { return getComputedStyle(document.body).getPropertyValue(v).tri
 let COL = null;
 function drawTimeline(t) {
   if (!COL) COL = { A: css("--tA"), B: css("--tB"), end: css("--end"), mute: css("--muted"), line: css("--line"), wood: css("--wood"),
-    rest: css("--sRest"), shuttle: css("--sShuttle"), protest: css("--sProtest") };
+    rest: css("--sRest"), shuttle: css("--sShuttle"), protest: css("--sProtest"), let: css("--sLet") };
   const d = S.meta.duration || 1, ms = S.marks;
   const sEnd = x => x.t1 ?? Math.max(x.t0, t);   // 아직 끝을 안 찍었으면 지금까지
   // 전체
@@ -409,11 +412,21 @@ function bindUi() {
   // 기록 버튼: 키와 같은 일. 누른 뒤 초점을 빼서 Space(재생)가 버튼을 다시 누르지 않게
   $$("#acts [data-act]").forEach(b => b.onclick = () => { b.blur(); if (!S.meta) return; const k = b.dataset.act; k === "E" ? endKey() : teamKey(k); });
   $$("#acts [data-stop]").forEach(b => b.onclick = () => { b.blur(); if (S.meta) stopKey(b.dataset.stop); });
+  // 기록 버튼 보이기 · 숨기기 (이 브라우저에 기억)
+  const showActs = on => {
+    $("#acts").hidden = !on; const tg = $("#actsTg");
+    tg.textContent = on ? "기록 버튼 숨기기" : "기록 버튼 보이기"; tg.setAttribute("aria-expanded", on); tg.classList.toggle("on", on);
+    try { localStorage.setItem("label.acts", on ? "1" : "0"); } catch { }
+    lastBoard = "";
+  };
+  let actsOn = true; try { actsOn = localStorage.getItem("label.acts") !== "0"; } catch { }
+  showActs(actsOn);
+  $("#actsTg").onclick = e => { e.currentTarget.blur(); showActs($("#acts").hidden); };
   bindTimeline();
   document.addEventListener("keydown", onKey);
   window.addEventListener("resize", () => { lastBoard = ""; });
 }
-const KO = { "ㅁ": "a", "ㅠ": "b", "ㄷ": "e", "ㅋ": "z", "ㄱ": "r", "ㅊ": "c", "ㅔ": "p" };
+const KO = { "ㅁ": "a", "ㅠ": "b", "ㄷ": "e", "ㅋ": "z", "ㄱ": "r", "ㅊ": "c", "ㅔ": "p", "ㅣ": "l" };
 function onKey(e) {
   if (e.target.matches("input, select, textarea") || !S.meta) return;
   if (e.ctrlKey || e.metaKey || e.altKey) { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault(); undo(); } return; }
@@ -427,6 +440,7 @@ function onKey(e) {
     case "r": stopKey("rest"); break;
     case "c": stopKey("shuttle"); break;
     case "p": stopKey("protest"); break;
+    case "l": stopKey("let"); break;
     case "z": undo(); break;
     case " ": toggle(); break;
     case "ArrowLeft": step(e.shiftKey ? -5 : -1); break;

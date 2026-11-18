@@ -1,5 +1,5 @@
 /* Smash Label — 영상 라벨 (서브 A/B · 랠리 끝 E 만). 색·상단·버튼은 lab.css 를 그대로 쓴다. */
-body.vl{--tA:#4f9bff;--tB:#ff6a55;--end:#c8f560;--sRest:#a08cff;--sShuttle:#ffc24d;--sProtest:#ff7fd0;height:100vh;display:flex;flex-direction:column;overflow:hidden}
+body.vl{--tA:#4f9bff;--tB:#ff6a55;--end:#c8f560;--sRest:#a08cff;--sShuttle:#ffc24d;--sProtest:#ff7fd0;--sLet:#4fd6c4;height:100vh;display:flex;flex-direction:column;overflow:hidden}
 .vl .seg.kind{display:flex;gap:2px;background:var(--panel);border-radius:9px;padding:3px}
 .vl .save{font:12px var(--mono);color:var(--muted)}
 .vl .save.bad{color:var(--rejB)}
@@ -23,19 +23,28 @@ body.vl{--tA:#4f9bff;--tB:#ff6a55;--end:#c8f560;--sRest:#a08cff;--sShuttle:#ffc2
 .vl-flash{position:absolute;right:16px;top:14px;font:800 30px "Barlow Condensed","Noto Sans KR",sans-serif;padding:4px 16px;border-radius:10px;opacity:0;transition:opacity .35s;pointer-events:none}
 .vl-flash.show{opacity:1;transition:none}
 .vl-flash.A{background:var(--tA);color:#08121f} .vl-flash.B{background:var(--tB);color:#1f0b06} .vl-flash.E{background:var(--end);color:#152000} .vl-flash.X{background:#000c;color:var(--text)}
-.vl-flash.rest{background:var(--sRest);color:#140d2b} .vl-flash.shuttle{background:var(--sShuttle);color:#2b1d00} .vl-flash.protest{background:var(--sProtest);color:#2b0720}
+.vl-flash.rest{background:var(--sRest);color:#140d2b} .vl-flash.shuttle{background:var(--sShuttle);color:#2b1d00} .vl-flash.protest{background:var(--sProtest);color:#2b0720} .vl-flash.let{background:var(--sLet);color:#00201c}
 .vl-board .ft .st{font-weight:700}
 
 /* 기록 버튼 (단축키와 같은 일) */
-.vl-acts{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
-.vl-acts .sep{width:1px;height:22px;background:var(--line);margin:0 4px}
-.act{display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 12px;border-radius:9px;border:1px solid var(--line);background:var(--panel);color:var(--text);font:600 13px "Noto Sans KR",sans-serif;cursor:pointer}
+.vl-acts{display:grid;grid-template-columns:3fr 4fr;gap:10px}
+.vl-acts[hidden]{display:none}
+.vl-acts .grp{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:6px}
+.acts-tg{padding:0 12px;font:600 12.5px "Noto Sans KR",sans-serif}
+.act{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;height:60px;padding:4px 8px;border-radius:10px;position:relative;min-width:0;border:1px solid var(--line);background:var(--panel);color:var(--text);font:600 15.5px "Noto Sans KR",sans-serif;cursor:pointer}
 .act:hover{background:var(--panel2)}
-.act kbd{font:11px var(--mono);min-width:18px;padding:1px 4px;border-radius:4px;background:var(--panel2);border:1px solid var(--line);color:var(--muted);text-align:center}
-.act.A{border-left:4px solid var(--tA)} .act.B{border-left:4px solid var(--tB)} .act.E{border-left:4px solid var(--end)}
-.act.rest{border-left:4px solid var(--sRest)} .act.shuttle{border-left:4px solid var(--sShuttle)} .act.protest{border-left:4px solid var(--sProtest)}
+.act .lb{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.act small{font:400 11px "Noto Sans KR",sans-serif;opacity:.8;min-height:0}
+.act small:empty{display:none}
+.act kbd{position:absolute;left:6px;top:5px;font:10.5px var(--mono);min-width:18px;padding:1px 4px;border-radius:4px;background:var(--panel2);border:1px solid var(--line);color:var(--muted);text-align:center}
+.act.A{border-bottom:4px solid var(--tA)} .act.B{border-bottom:4px solid var(--tB)} .act.E{border-bottom:4px solid var(--end)}
+.act.rest{border-bottom:4px solid var(--sRest)} .act.shuttle{border-bottom:4px solid var(--sShuttle)} .act.protest{border-bottom:4px solid var(--sProtest)} .act.let{border-bottom:4px solid var(--sLet)}
 .act.stop.open{color:#111}
-.act.rest.open{background:var(--sRest)} .act.shuttle.open{background:var(--sShuttle)} .act.protest.open{background:var(--sProtest)}
+.act.rest.open{background:var(--sRest)} .act.shuttle.open{background:var(--sShuttle)} .act.protest.open{background:var(--sProtest)} .act.let.open{background:var(--sLet)}
+.act.stop.open{animation:actPulse 1.6s ease-in-out infinite}
+@keyframes actPulse{50%{filter:brightness(1.18)}}
+@media (prefers-reduced-motion:reduce){.act.stop.open{animation:none}}
+@media (max-width:900px){.vl-acts{grid-template-columns:1fr}}
 .act.stop.open kbd{background:#0002;color:#111;border-color:#0003}
 .act:disabled{opacity:.35;cursor:not-allowed}
 
@@ -87,7 +96,7 @@ body.vl{--tA:#4f9bff;--tB:#ff6a55;--end:#c8f560;--sRest:#a08cff;--sShuttle:#ffc2
 #stops li.sel{border-color:var(--wood);background:var(--panel2)}
 #stops li.now{background:#2a332f}
 #stops .kind{border:0;border-radius:6px;height:24px;font:700 12px "Noto Sans KR",sans-serif;color:#111;cursor:pointer}
-#stops .kind.rest{background:var(--sRest)} #stops .kind.shuttle{background:var(--sShuttle)} #stops .kind.protest{background:var(--sProtest)}
+#stops .kind.rest{background:var(--sRest)} #stops .kind.shuttle{background:var(--sShuttle)} #stops .kind.protest{background:var(--sProtest)} #stops .kind.let{background:var(--sLet)}
 #stops .tt{font:600 13px var(--mono)}
 #stops .tt small{font:400 10.5px var(--mono);color:var(--muted);margin-left:6px}
 #stops .tt .open{color:var(--rejC);font-family:"Noto Sans KR",sans-serif;font-size:12px}
