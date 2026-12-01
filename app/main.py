@@ -511,6 +511,7 @@ def suggest_frames(vid: str, n: int = 6, samples: int = 36):
 class TeamIn(BaseModel):
     name: str = ""
     bboxes: list[list[float]] = Field(default_factory=list)
+    players: list[str] = Field(default_factory=list)   # 선수 이름 (bboxes 와 같은 순서). 비우면 'A팀-선수A' 식
 
 
 class ConfigIn(BaseModel):
@@ -546,7 +547,8 @@ def put_config(vid: str, body: ConfigIn):
         pos = [C.to_court(H, [[(b[0] + b[2]) / 2, b[3]]])[0].round(3).tolist() for b in t.bboxes]
         sides = [C.side_of(p[1]) for p in pos]
         side = max(set(sides), key=sides.count) if sides else ("far" if key == "A" else "near")
-        teams[num] = {"name": t.name or f"팀 {key}", "bboxes": t.bboxes, "court_pos": pos, "side": side}
+        teams[num] = {"name": t.name or f"팀 {key}", "bboxes": t.bboxes, "court_pos": pos, "side": side,
+                      "players": [(n or "").strip()[:16] for n in t.players[:len(t.bboxes)]]}
     if teams["1"]["side"] == teams["2"]["side"]:
         raise HTTPException(400, "두 팀이 네트의 같은 쪽에 있어요. 선수 선택을 확인해 주세요")
     match = {"mode": "doubles", "first": "A", "scoreA": 0, "scoreB": 0, "target": 21, "ours": "A", "scoreboard": True, "game": 1}
@@ -567,6 +569,36 @@ def put_config(vid: str, body: ConfigIn):
     }
     write_json(d / "match.json", cfg)
     return cfg
+
+
+# ---------------------------------------------------------------- 움직임 분석 (app/movement.py)
+@app.get("/api/videos/{vid}/movement")
+def movement(vid: str):
+    """선수별 이동 거리·속도·네트 앞 비율, 랠리별 이동량, 미니맵 위치. 추적·분석 결과가 있어야 한다."""
+    from . import movement as MV
+    d = vdir(vid)
+    if not all((d / f).exists() for f in ("match.json", "tracks.npz", "result.json")):
+        raise HTTPException(404, "움직임 분석은 AI 분석이 끝난 영상에서만 볼 수 있어요")
+    return MV.compute(d, str(source_path(d)))
+
+
+class PlayerNamesIn(BaseModel):
+    A: list[str] = Field(default_factory=list)
+    B: list[str] = Field(default_factory=list)
+
+
+@app.patch("/api/videos/{vid}/players")
+def set_player_names(vid: str, body: PlayerNamesIn):
+    """선수 이름만 바꾼다 (분석은 다시 안 함). 순서 = 선수 선택 때 고른 순서. 빈 칸은 'A팀-선수A' 식 기본 이름"""
+    from . import movement as MV
+    d = vdir(vid)
+    cfg = read_json(d / "match.json")
+    if cfg is None:
+        raise HTTPException(404, "아직 설정이 없어요")
+    for num, names in (("1", body.A), ("2", body.B)):
+        cfg["teams"][num]["players"] = [(n or "").strip()[:16] for n in names[:2]]
+    write_json(d / "match.json", cfg)
+    return {"names": MV.player_names(cfg)}
 
 
 @app.get("/api/videos/{vid}/config")

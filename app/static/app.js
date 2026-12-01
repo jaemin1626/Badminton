@@ -1,8 +1,10 @@
 /* =========================================================
    Smash Score — 프런트엔드
-   단계: 0 업로드 → 1 프레임 → 2 코트 → 3 선수 → 4 경기 설정 → 5 분석 → 6 편집 → 7 저장
+   단계: 0 업로드 → 1 프레임 → 2 코트 → 3 선수 → 4 경기 설정 → 5 분석 → 7 결과 (영상·움직임·모자이크·내보내기)
+   6 = 점수 수정: 단계 표시 없는 별도 페이지 (#/v/<영상>/edit). 결과 페이지의 '점수 수정하기'로 들어감
    ========================================================= */
-const STEPS = ["영상 업로드", "프레임 선택", "코트 지정", "선수 선택", "경기 설정", "분석", "편집", "저장"];
+const STEPS = ["영상 업로드", "프레임 선택", "코트 지정", "선수 선택", "경기 설정", "분석", "점수 수정", "결과"];
+const STEP_SHOWN = [0, 1, 2, 3, 4, 5, 7];   // 단계 표시줄에 보이는 단계 (6 점수 수정은 별도 페이지)
 const HINTS = [
   "mp4 · mov 지원",
   "←/→ 1프레임 · Shift+←/→ 1초 이동",
@@ -10,8 +12,8 @@ const HINTS = [
   "팀을 고르고 선수 박스를 클릭 · 다시 클릭하면 해제",
   "왼쪽 위 스코어보드 미리보기 · 결과 영상에도 그대로 들어가요",
   "분석은 서버 GPU에서 진행돼요",
-  "Space 재생 · ←/→ 2초 · [ ] 이전/다음 서브 · 검토 중 X/Enter/A/B/N",
-  "스코어보드 모양을 고르고 영상을 만들어 받으세요",
+  "Space 재생 · ←/→ 2초 · 1/2 놓친 득점 추가 · [ ] 이전/다음 서브 · 검토 중 X/Enter/A/B/N",
+  "점수 영상 · 공개용 모자이크를 만들어 받으세요 · 점수가 틀렸으면 '점수 수정하기'",
 ];
 const W_M = 6.10, L_M = 13.40, NET = L_M / 2;
 const NS = "http://www.w3.org/2000/svg";
@@ -26,6 +28,8 @@ const S = {
   fmt: { mode: "doubles", first: "A", scoreA: 0, scoreB: 0, target: 21, games_to_win: 1, ours: "A", ours_row: "bottom", scoreboard: true, game: 1 },
   suggest: null, config: null, job: null, renderJob: null, result: null, selEvent: null,
   pub: { exclude: [], scoreboard: true }, publicJob: null, players: null,
+  pnames: {},          // 선수 이름 {사람 id: 이름} (선수 선택 단계)
+  move: null,          // 움직임 분석 결과 (결과 페이지)
 };
 
 /* ---------------- 유틸 ---------------- */
@@ -273,11 +277,11 @@ async function loadLabCourt() {
 /* ---------------- 상태 저장 (새로고침해도 이어서) ---------------- */
 function saveLocal() {
   if (!S.vid) return;
-  const keep = { ts: Date.now() / 1000, frame: S.frame, corners: S.corners, cpts: S.cpts, clines: S.clines, wide: S.wide, inner: S.inner, assign: S.assign, people: S.people, detFrame: S.detFrame, teams: S.teams, fmt: S.fmt, showLines: S.showLines, showPose: S.showPose };
+  const keep = { ts: Date.now() / 1000, frame: S.frame, corners: S.corners, cpts: S.cpts, clines: S.clines, wide: S.wide, inner: S.inner, assign: S.assign, people: S.people, detFrame: S.detFrame, teams: S.teams, pnames: S.pnames, fmt: S.fmt, showLines: S.showLines, showPose: S.showPose };
   localStorage.setItem("ss:" + S.vid, JSON.stringify(keep));
 }
 function loadLocal(vid) { try { return JSON.parse(localStorage.getItem("ss:" + vid) || "null"); } catch { return null; } }
-function setHash() { history.replaceState(null, "", S.vid ? `#/v/${S.vid}/${S.step}` : "#/"); }
+function setHash() { history.replaceState(null, "", S.vid ? `#/v/${S.vid}/${S.step === 6 ? "edit" : S.step}` : "#/"); }
 
 /* ---------------- 테마 ---------------- */
 const root = document.documentElement;
@@ -321,10 +325,13 @@ function renderStepper() {
     return;
   }
   const s = $("#stepper"); const mx = maxStep();
-  s.innerHTML = STEPS.map((n, i) => `<button class="step ${i < S.step ? "done" : ""} ${i === S.step ? "active" : ""} ${i > mx ? "locked" : ""}" data-i="${i}" ${i > mx ? 'aria-disabled="true"' : ""}><b>${i < S.step ? "✓" : i + 1}</b>${n}</button>`).join("");
-  $$(".step", s).forEach(d => d.onclick = () => { const i = +d.dataset.i; if (i > mx) { toast(i >= 6 ? "분석이 끝나면 편집·저장할 수 있어요" : "앞 단계를 먼저 마쳐 주세요"); return; } go(i); });
+  s.classList.toggle("hidden", S.step === 6);
+  s.innerHTML = STEP_SHOWN.map((i, k) => { const n = STEPS[i];
+    return `<button class="step ${i < S.step ? "done" : ""} ${i === S.step ? "active" : ""} ${i > mx ? "locked" : ""}" data-i="${i}" ${i > mx ? 'aria-disabled="true"' : ""}><b>${i < S.step ? "✓" : k + 1}</b>${n}</button>`; }).join("");
+  $$(".step", s).forEach(d => d.onclick = () => { const i = +d.dataset.i; if (i > mx) { toast(i >= 6 ? "분석이 끝나면 결과를 볼 수 있어요" : "앞 단계를 먼저 마쳐 주세요"); return; } go(i); });
 }
 function go(step) {
+  if (step === 7 && S.step !== 7) S.move = null;   // 점수를 고쳤을 수 있으니 움직임(랠리 득점 팀)은 다시 받기
   S.step = step; setHash(); saveLocal();
   if (S.vid) api(`/api/videos/${S.vid}/meta`, { method: "PATCH", json: { step } }).catch(() => { });
   render();
@@ -427,7 +434,7 @@ function upload(f) {
 async function openVideo(id, step) {
   try {
     const meta = await api(`/api/videos/${id}`);
-    Object.assign(S, { vid: id, meta, man: null, mSel: -1, mode: null, suggest: null, result: null, review: null, people: [], detFrame: -1, assign: {}, job: null, renderJob: null, selEvent: null,
+    Object.assign(S, { vid: id, meta, man: null, mSel: -1, mode: null, suggest: null, result: null, review: null, people: [], detFrame: -1, assign: {}, pnames: {}, move: null, job: null, renderJob: null, selEvent: null,
       cpts: [], clines: [], pick: null, sel: null, drag: null, fit: null });
     S.config = meta.config || null;
     const loc = loadLocal(id);
@@ -450,11 +457,12 @@ async function openVideo(id, step) {
     }
     if (locCourt) {
       S.assign = loc.assign || {}; S.people = loc.people || [];
-      S.detFrame = loc.detFrame ?? -1; S.teams = loc.teams || S.teams; S.fmt = { ...S.fmt, ...(loc.fmt || {}) };
+      S.detFrame = loc.detFrame ?? -1; S.teams = loc.teams || S.teams; S.pnames = loc.pnames || {}; S.fmt = { ...S.fmt, ...(loc.fmt || {}) };
     } else if (S.config) {
       // 서버 설정의 선수·심판 박스를 그대로 깔아 둔다. 선수 단계에서 다시 찾으면 박스 겹침으로 이어 붙는다
       const c = S.config, add = (box, t, extra = {}) => { const id = "s" + (S.people.length + 1); S.people.push({ id, box, conf: 1, ...extra }); S.assign[id] = t; };
-      [["A", "1"], ["B", "2"]].forEach(([t, k]) => (c.teams[k].bboxes || []).forEach((b, i) => add(b, t, { court: c.teams[k].court_pos?.[i], side: c.teams[k].side, in_play: true })));
+      S.pnames = {};
+      [["A", "1"], ["B", "2"]].forEach(([t, k]) => (c.teams[k].bboxes || []).forEach((b, i) => { add(b, t, { court: c.teams[k].court_pos?.[i], side: c.teams[k].side, in_play: true }); const n = c.teams[k].players?.[i]; if (n) S.pnames["s" + S.people.length] = n; }));
       (c.officials || []).forEach(o => add(o.bbox, "R", { court: o.court_pos, in_play: false }));
     }
     if (locCourt) {
@@ -478,7 +486,7 @@ async function openVideo(id, step) {
       goM(ms ?? (S.mode === "manual" ? (meta.mstep || 2) : 1)); return;
     }
     if (typeof step === "string") step = +step;
-    go(Math.min(step ?? (S.job ? 5 : S.result ? 6 : (meta.step || 1)), S.job ? 5 : maxStep()) || 1);
+    go(Math.min(step ?? (S.job ? 5 : S.result ? 7 : (meta.step || 1)), S.job ? 5 : maxStep()) || 1);   // 분석 결과가 있으면 결과 페이지부터
   } catch (e) { toast(e.message, true); S.vid = null; S.meta = null; setVideoChip(); go(0); }
 }
 
@@ -833,7 +841,7 @@ async function pubPickDone() {
   try {
     const box = id => S.people.find(p => String(p.id) === String(id))?.box;
     const teams = {};
-    for (const t of ["A", "B"]) teams[t] = { name: S.teams[t].name, bboxes: Object.keys(S.assign).filter(k => S.assign[k] === t).map(box).filter(Boolean) };
+    for (const t of ["A", "B"]) { const ids = Object.keys(S.assign).filter(k => S.assign[k] === t && box(k)); teams[t] = { name: S.teams[t].name, bboxes: ids.map(box), players: ids.map(k => S.pnames?.[k] || "") }; }
     const officials = Object.keys(S.assign).filter(k => S.assign[k] === "R").map(box).filter(Boolean);
     await api(`/api/videos/${S.vid}/config`, { method: "PUT", json: { ref_frame: S.detFrame >= 0 ? S.detFrame : S.frame, corners: S.corners, points: S.cpts, lines: goodLines(), teams, officials, match: { mode: S.fmt.mode } } });
     S.trackJob = await api(`/api/videos/${S.vid}/track`, { method: "POST" });
@@ -922,7 +930,7 @@ function renderPanel0() {
     const nR = Object.values(S.assign).filter(t => t === "R").length;
     const mem = t => {
       const ids = Object.keys(S.assign).filter(k => S.assign[k] === t);
-      let h = ids.map(i => `<span class="member ${t}">선수 #${i}</span>`).join("");
+      let h = ids.map((i, j) => `<label class="member-row"><span class="member ${t}">선수 #${i}</span><input class="pname" data-pid="${i}" value="${esc(S.pnames?.[i] || "")}" placeholder="${t}팀-선수${"AB"[j] || j + 1}" maxlength="16" aria-label="${t}팀 선수 #${i} 이름"></label>`).join("");
       for (let i = ids.length; i < c.max; i++) h += `<span class="member empty">빈 자리</span>`; return h;
     };
     P.innerHTML = `<h2>선수 선택</h2><p class="desc">팀을 고른 뒤 영상에서 선수 박스를 클릭하세요. 다시 클릭하면 해제돼요. 점선 박스는 코트 밖 사람(심판·관중)이에요.</p>
@@ -945,6 +953,7 @@ function renderPanel0() {
       </ul>
       <button class="cta" id="next" ${c.okCount && c.okSide ? "" : "disabled"}>다음 · 경기 설정</button>`;
     $$(".team-tab", P).forEach(b => b.onclick = () => { S.activeTeam = b.dataset.t; renderPanel(); });
+    $$("input.pname", P).forEach(i => i.oninput = () => { S.pnames = S.pnames || {}; S.pnames[i.dataset.pid] = i.value.trim(); saveLocal(); });
     $$("input[data-n]", P).forEach(i => i.oninput = () => { S.teams[i.dataset.n].name = i.value.trim() || ("팀 " + i.dataset.n); drawOverlay(); saveLocal(); chip.innerHTML = `<span class="dot" style="background:var(--team${S.activeTeam})"></span>${esc(S.activeTeam === "R" ? "심판" : S.teams[S.activeTeam].name)} 선택 중`; });
     $("#autoBtn").onclick = () => autoAssign(false);
     $("#redetBtn").onclick = runDetect;
@@ -1032,7 +1041,7 @@ async function startAnalyze() {
   try {
     const box = id => S.people.find(p => String(p.id) === String(id))?.box;
     const teams = {};
-    for (const t of ["A", "B"]) teams[t] = { name: S.teams[t].name, bboxes: Object.keys(S.assign).filter(k => S.assign[k] === t).map(box).filter(Boolean) };
+    for (const t of ["A", "B"]) { const ids = Object.keys(S.assign).filter(k => S.assign[k] === t && box(k)); teams[t] = { name: S.teams[t].name, bboxes: ids.map(box), players: ids.map(k => S.pnames?.[k] || "") }; }
     const officials = Object.keys(S.assign).filter(k => S.assign[k] === "R").map(box).filter(Boolean);
     const { scoreboard, ...match } = S.fmt;
     S.config = await api(`/api/videos/${S.vid}/config`, { method: "PUT", json: { ref_frame: S.detFrame >= 0 ? S.detFrame : S.frame, corners: S.corners, points: S.cpts, lines: goodLines(), teams, officials, match: { ...match, scoreboard } } });
@@ -1071,7 +1080,7 @@ function renderAnalyze(v) {
     </div>
   </section></main>`;
   $("#backBtn").onclick = () => go(4);
-  $("#resBtn") && ($("#resBtn").onclick = () => go(6));
+  $("#resBtn") && ($("#resBtn").onclick = () => go(7));
   $("#startBtn") && ($("#startBtn").onclick = async () => { try { S.job = await api(`/api/videos/${S.vid}/analyze`, { method: "POST" }); render(); } catch (e) { toast(e.message, true); } });
   $("#cancelBtn") && ($("#cancelBtn").onclick = async () => { if (confirm("분석을 취소할까요?")) await api(`/api/jobs/${S.job.id}/cancel`, { method: "POST" }).catch(() => { }); });
   if (j) { paintJob(j); pollJob(); }
@@ -1092,7 +1101,7 @@ function pollJob() {
       const j = await api(`/api/jobs/${S.job.id}`); S.job = j; paintJob(j);
       if (j.state === "done") {
         S.result = await api(`/api/videos/${S.vid}/result`); S.job = null;
-        toast(`분석 완료 · 서브 ${S.result.events.length}개를 찾았어요`); go(6); return;
+        toast(`분석 완료 · 서브 ${S.result.events.length}개를 찾았어요`); go(7); return;
       }
       if (["error", "cancelled"].includes(j.state)) { S.job = null; renderStepper(); const c = $("#cancelBtn"); c && c.remove(); return; }
     } catch (e) { toast(e.message, true); S.job = null; return; }
@@ -1134,15 +1143,15 @@ function renderResult(v) {
   const m = S.meta;
   v.innerHTML = `<main>
     <section class="card stage-wrap">
-      <div class="stage-top"><span class="chip"><span class="dot" style="background:var(--ok)"></span>${S.step === 7 ? "저장" : "편집"}</span><span class="chip" id="hintChip">${HINTS[S.step]}</span>
+      <div class="stage-top">${S.step === 6 ? `<button class="icon-btn sm" id="backRes">← 결과로</button>` : ""}<span class="chip"><span class="dot" style="background:var(--ok)"></span>${S.step === 7 ? "결과" : "점수 수정"}</span><span class="chip" id="hintChip">${HINTS[S.step]}</span>
         <span class="spacer"></span><div class="seg" id="srcSeg" style="padding:3px"><button data-k="auto" class="on" title="원본 영상 위에 점수를 실시간으로 표시">실시간 점수</button><button data-k="overlay" ${S.meta.has_overlay ? "title='스코어보드를 합성한 영상'" : "disabled title='점수 영상을 먼저 만들어 주세요'"}>합성 영상</button><button data-k="public" ${S.meta.has_public ? "title='얼굴 모자이크 처리한 공개용 영상'" : "disabled title='공개용 영상을 먼저 만들어 주세요'"}>공개용</button></div></div>
       <div class="player-wrap" style="aspect-ratio:${m.width}/${m.height}">
         <video id="vid" src="/api/videos/${S.vid}/stream?kind=auto" controls playsinline preload="metadata"></video>
         <svg class="ov" id="ov" viewBox="0 0 ${m.width} ${m.height}"></svg>
         <div class="flag" id="flag">확인 필요</div>
       </div>
-      <div class="rv-dock" id="rvDock"></div>
-      <div class="worm" id="worm"></div>
+      ${S.step === 6 ? `<div class="edit-dock" id="editDock"></div><div class="worm" id="worm"></div>`
+        : `<div class="worm" id="worm"></div><div class="move-dock" id="moveDock"></div>`}
     </section>
     <aside>
       <div class="card panel" id="rpanel"></div>
@@ -1155,7 +1164,10 @@ function renderResult(v) {
     video.src = `/api/videos/${S.vid}/stream?kind=${b.dataset.k}`; video.currentTime = t; $("#ov").classList.toggle("hidden", b.dataset.k !== "auto");
   });
   video.addEventListener("error", () => { if (!S.meta.has_preview) toast("브라우저가 이 영상 형식을 재생하지 못해요. 잠시 후 변환된 영상으로 다시 열어 주세요", true); });
+  $("#backRes")?.addEventListener("click", () => { S.review = null; go(7); });
+  lastStateKey = "";   // 새로 그린 영상 위에 스코어보드를 다시 그리게
   renderWorm(); renderRPanel(); loop();
+  if (S.step === 7) renderMove();
   if (S.renderJob) pollRender();
 }
 function loop() {
@@ -1173,11 +1185,102 @@ function loop() {
   }
   markCurrent(t);
   if (S.review?.t != null && video && !video.paused && t > S.review.t + 3) seek(S.review.t - 3, true);
+  if (S.step === 6) { const n = $("#mbNow"); if (n) { const tx = `${fmtTime(t)} · 점수 ${st.score.A}:${st.score.B}`; if (n.textContent !== tx) n.textContent = tx; } }
   const head = $("#wormHead");
   if (head && S._worm) { const x = S._worm.x(t); head.setAttribute("x1", x); head.setAttribute("x2", x); }
+  if (S.step === 7 && S.move) drawMinimap(t);
   rafId = requestAnimationFrame(loop);
 }
 function seek(t, play = false) { if (!video) return; video.currentTime = Math.max(0, t); if (play) video.play().catch(() => { }); }
+
+/* ---------------- 움직임 분석 (GET /api/videos/{id}/movement · app/movement.py) ---------------- */
+const PIDS = ["A0", "A1", "B0", "B1"];
+const f1 = (v, d = 1) => v == null ? "–" : Number(v).toFixed(d);
+async function renderMove(reload = false) {
+  const d = $("#moveDock"); if (!d) return;
+  if (!S.move || reload) {
+    d.innerHTML = `<div class="mv-empty">움직임을 계산하는 중… (처음 한 번만 몇 초 걸려요)</div>`;
+    try { S.move = await api(`/api/videos/${S.vid}/movement`); } catch (e) { d.innerHTML = `<div class="mv-empty">${esc(e.message)}</div>`; return; }
+  }
+  const M = S.move, st = S.result.setup, tn = t => t === "A" ? st.nameA : st.nameB;
+  const se = S.result.events.filter(e => !e.removed && e.score_after), sc = se.length ? se[se.length - 1].score_after : (S.result.summary?.score || {});
+  const row = pid => { const p = M.players[pid];
+    return `<div class="mv-p"><span class="mv-nm" title="${esc(M.names[pid])}">${esc(M.names[pid])}</span>
+      <span><b>${p.dist}</b><i>m</i></span><span><b>${f1(p.avg, 2)}</b><i>m/s</i></span><span><b>${f1(p.max)}</b><i>m/s</i></span><span><b>${p.front == null ? "–" : Math.round(p.front * 100)}</b><i>%</i></span></div>`; };
+  const card = t => { const ps = PIDS.filter(x => x[0] === t), tot = ps.reduce((a, x) => a + (M.players[x].dist || 0), 0);
+    return `<div class="mv-card ${t}"><div class="mv-h"><span class="dot" style="background:var(--team${t})"></span><b>${esc(tn(t))}</b>
+      <span class="mv-sc">${sc[t] ?? ""}점${st.ours === t ? " · 우리" : ""}</span><span class="spacer"></span><button class="link-btn mv-edit" data-t="${t}">이름 바꾸기</button></div>
+      <div class="mv-p mv-hd"><span>선수</span><span>이동 거리</span><span>평균 속도</span><span>최고 속도</span><span>네트 앞</span></div>
+      ${ps.map(row).join("")}
+      <div class="mv-tot">팀 합계 <b>${tot}m</b> · 랠리 ${M.rallies.length}개 · 랠리 시간 ${fmtTime(M.players[ps[0]].rally_time || 0)}</div>
+      <div class="mv-editor hidden" data-t="${t}">${ps.map((x, j) => `<input data-pid="${x}" value="${esc(M.names[x] === `${t}팀-선수${"AB"[j]}` ? "" : M.names[x])}" placeholder="${t}팀-선수${"AB"[j]}" maxlength="16">`).join("")}<button class="cta sm mv-save" data-t="${t}">저장</button></div></div>`; };
+  const warn = M.id_conf != null && M.id_conf < 0.6
+    ? `<p class="mv-warn">같은 팀 두 선수를 옷 색으로 잘 구분하지 못했어요 (구분된 서브 ${Math.round(M.id_conf * 100)}%). 개인 값은 서로 바뀌었을 수 있고, 팀 합계는 그대로 맞아요.</p>` : "";
+  d.innerHTML = `<div class="mv-top"><b class="display" style="font-size:18px">움직임 분석</b><span class="mv-note">랠리 중 움직임만 · 위치 흔들림 때문에 추정치 · 최고 속도는 상위 2% 값 · 네트 앞 = 네트에서 2.5m 안</span></div>
+    ${warn}<div class="mv-cards">${card("A")}${card("B")}</div>
+    <div class="mv-row"><div class="mv-map"><div class="mv-sub">실시간 미니맵 <span>영상과 함께 움직여요</span></div><svg id="mvMap" viewBox="-8 -8 77 150"></svg></div>
+      <div class="mv-bars"><div class="mv-sub">랠리별 움직임 <span>막대 = 팀 이동 거리 · 아래 점 = 득점 팀 · 누르면 그 랠리로</span></div><svg id="mvBars" preserveAspectRatio="none"></svg></div></div>`;
+  $$(".mv-edit", d).forEach(b => b.onclick = () => $(`.mv-editor[data-t="${b.dataset.t}"]`, d).classList.toggle("hidden"));
+  $$(".mv-save", d).forEach(b => b.onclick = async () => {
+    const body = { A: [], B: [] };
+    for (const t of ["A", "B"]) body[t] = PIDS.filter(x => x[0] === t).map(x => { const i = $(`.mv-editor input[data-pid="${x}"]`, d); return i ? i.value.trim() : ""; });
+    try { const r = await api(`/api/videos/${S.vid}/players`, { method: "PATCH", json: body }); S.move.names = r.names; renderMove(); toast("선수 이름을 바꿨어요"); }
+    catch (e) { toast(e.message, true); }
+  });
+  drawMapCourt(); drawRallyBars();
+}
+function drawMapCourt() {
+  const g = $("#mvMap"); if (!g) return;
+  const L = (x1, y1, x2, y2, c = "rgba(255,255,255,.75)", w = .5) => `<line x1="${x1 * 10}" y1="${y1 * 10}" x2="${x2 * 10}" y2="${y2 * 10}" stroke="${c}" stroke-width="${w}"/>`;
+  let h = `<rect x="0" y="0" width="61" height="134" rx="1.5" fill="var(--court, #1f6b47)"/>`;
+  h += `<rect x="0" y="0" width="61" height="134" fill="none" stroke="rgba(255,255,255,.8)" stroke-width=".7"/>`;
+  h += L(.46, 0, .46, 13.4) + L(5.64, 0, 5.64, 13.4) + L(0, .76, 6.1, .76) + L(0, 12.64, 6.1, 12.64) + L(0, 4.72, 6.1, 4.72) + L(0, 8.68, 6.1, 8.68)
+     + L(3.05, 0, 3.05, 4.72) + L(3.05, 8.68, 3.05, 13.4) + L(-0.3, 6.7, 6.4, 6.7, "#ff7ac6", 1.4);
+  h += `<text x="30.5" y="141" font-size="5" fill="var(--muted)" text-anchor="middle">카메라 쪽</text>`;
+  for (const pid of PIDS) h += `<polyline id="mvTr${pid}" fill="none" stroke="var(--team${pid[0]})" stroke-width="1" opacity=".55"/>
+    <g id="mvP${pid}" class="hidden"><circle r="4" fill="var(--team${pid[0]})" stroke="#fff" stroke-width=".7"/><text y="1.3" font-size="3.6" text-anchor="middle" fill="#fff" font-weight="700">${esc(mapLabel(pid))}</text><title>${esc(S.move.names[pid])}</title></g>`;
+  g.innerHTML = h; S._mvIdx = -1;
+}
+function mapLabel(pid) {   // 기본 이름이면 A1·A2, 직접 지은 이름이면 앞 두 글자
+  const n = S.move.names[pid] || "", j = +pid[1];
+  return n === `${pid[0]}팀-선수${"AB"[j]}` ? `${pid[0]}${j + 1}` : n.slice(0, 2);
+}
+function drawMinimap(t) {
+  const M = S.move, T = M.map.t; if (!T.length || !$("#mvMap")) return;
+  let lo = 0, hi = T.length - 1; while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (T[mid] <= t) lo = mid; else hi = mid - 1; }
+  if (lo === S._mvIdx) return; S._mvIdx = lo;
+  for (const pid of PIDS) {
+    const P = M.map.pos[pid], q = P[lo], g = $("#mvP" + pid);
+    if (!g) continue;
+    g.classList.toggle("hidden", !q);
+    if (q) g.setAttribute("transform", `translate(${q[0] * 10},${q[1] * 10})`);
+    const pts = []; for (let i = Math.max(0, lo - 10); i <= lo; i++) if (P[i]) pts.push(`${P[i][0] * 10},${P[i][1] * 10}`);
+    $("#mvTr" + pid).setAttribute("points", pts.join(" "));
+  }
+}
+function drawRallyBars() {
+  const g = $("#mvBars"); if (!g) return;
+  const R = S.move.rallies; if (!R.length) { g.outerHTML = `<div class="mv-empty">랠리 끝 정보가 없어요</div>`; return; }
+  const W = Math.max(600, R.length * 24), H = 150, bw = W / R.length;
+  const tot = r => ({ A: (r.dist.A0 || 0) + (r.dist.A1 || 0), B: (r.dist.B0 || 0) + (r.dist.B1 || 0) });
+  const mx = Math.max(1, ...R.map(r => Math.max(tot(r).A, tot(r).B)));
+  const st = S.result.setup, tn = t => t === "A" ? st.nameA : st.nameB;
+  g.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  let h = "", best = 0;
+  R.forEach((r, i) => { const x = i * bw, v = tot(r), ha = v.A / mx * 105, hb = v.B / mx * 105;
+    if (v.A + v.B > tot(R[best]).A + tot(R[best]).B) best = i;
+    const tip = `랠리 ${r.n} · ${fmtTime(r.t0)} ~ ${fmtTime(r.t1)} (${(r.t1 - r.t0).toFixed(1)}초) · ${tn("A")} ${Math.round(v.A)}m · ${tn("B")} ${Math.round(v.B)}m · ${r.won ? tn(r.won) + " 득점" : ""}`;
+    h += `<g class="mv-bar" data-t="${r.t0}"><rect x="${x}" y="0" width="${bw}" height="${H}" fill="transparent"/><title>${esc(tip)}</title>
+      <rect x="${x + bw * .14}" y="${118 - ha}" width="${bw * .34}" height="${ha}" rx="1.5" fill="var(--teamA)"/>
+      <rect x="${x + bw * .52}" y="${118 - hb}" width="${bw * .34}" height="${hb}" rx="1.5" fill="var(--teamB)"/>
+      ${r.won ? `<circle cx="${x + bw / 2}" cy="128" r="3.2" fill="var(--team${r.won})"/>` : ""}
+      ${(r.n % 5 === 0 || r.n === 1) ? `<text x="${x + bw / 2}" y="146" font-size="10" fill="var(--muted)" text-anchor="middle">${r.n}</text>` : ""}</g>`; });
+  const b = R[best], bv = tot(b);
+  const bx = best * bw + bw / 2, anc = bx < W * 0.15 ? "start" : bx > W * 0.85 ? "end" : "middle";
+  h += `<text x="${anc === "start" ? best * bw : anc === "end" ? (best + 1) * bw : bx}" y="${Math.max(10, 112 - Math.max(bv.A, bv.B) / mx * 105)}" font-size="10" fill="var(--accent, #c8f04a)" text-anchor="${anc}">가장 많이 뛴 랠리 · ${(b.t1 - b.t0).toFixed(0)}초</text>`;
+  g.innerHTML = h;
+  $$(".mv-bar", g).forEach(el => el.onclick = () => seek(+el.dataset.t - 1, true));
+}
 
 /* 점수 흐름 차트 */
 function renderWorm() {
@@ -1256,30 +1359,23 @@ function renderRPanel() {
     ${sm.switch ? `<p class="desc sw-note">${sm.switch.mode === "manual" ? `코트 교대 후 첫 서브 <b>${sm.switch.times.map(t => fmtTime(Math.round(t + SW_PAD))).join(", ")}</b> · 설정에서 지정` : sm.switch.mode === "auto" ? `코트 교대 <b>${fmtTime(sm.switch.times[0])}</b> · 선수 옷 색으로 자동 감지. 틀렸으면 경기 설정에서 시각을 적어 다시 분석하세요` : "코트 교대 · 점수 규칙으로 (옷 색으로는 확실하지 않았어요)"}</p>` : ""}
     <p class="desc" style="margin-bottom:10px">서브 ${all.filter(e => !e.removed).length}개${flagged ? ` · <b style="color:var(--warn)">확인 필요 ${flagged}개</b>` : ""}. 서브를 누르면 고칠 수 있어요. 하나를 고치면 뒤쪽 점수가 다시 계산돼요.</p>
     <div class="fin-fit">
-      <label>서브 팀 판단 <small>누가 서브했는지(= 직전 랠리 득점 팀) 정하는 방법. 바꾸면 점수를 다시 계산해요</small></label>
-      <div class="seg" id="judgeSeg">${[["algorithm", "알고리즘", "선수 위치·대형 규칙 (이 앱 영상들로 맞춘 것)"], ["model", "모델", "AI-Hub 이미지 1,826장으로 학습한 서버 고르기 모델"], ["both", "둘 다", "둘이 같은 팀이면 더 확신, 다르면 판단 보류(점수 규칙·서브 위치로 정함)"]].map(([v, l, t]) => `<button data-v="${v}" title="${t}" class="${(sm.judge || st.server_judge || "algorithm") === v ? "on" : ""}">${l}</button>`).join("")}</div>
-    </div>
-    <div class="fin-fit">
       <label>실제 최종 점수 <small>알면 넣으세요. 그 점수에 맞게 서브를 다시 맞춰요</small></label>
       <div class="fin-row"><span class="nm" style="color:var(--teamA)">${nm("A")}</span><input type="number" id="finA" min="0" max="40" value="${st.final?.A ?? ""}" aria-label="${nm("A")} 최종 점수">
         <span>:</span><input type="number" id="finB" min="0" max="40" value="${st.final?.B ?? ""}" aria-label="${nm("B")} 최종 점수"><span class="nm" style="color:var(--teamB)">${nm("B")}</span>
         <button class="icon-btn sm" id="finFit">맞추기</button>${st.final ? `<button class="icon-btn sm" id="finClear">해제</button>` : ""}</div>
       ${sm.unfrozen && !sm.final_failed ? `<p class="desc warn-t">최종 점수에 맞추려고, 직접 고치지 않은 줄을 다시 골랐어요. 고치지 않은 줄의 득점 팀이나 쓴 서브가 바뀌었을 수 있으니 확인해 주세요</p>` : ""}
-      ${st.final && sm.final_failed ? `<p class="desc warn-t">넣은 최종 점수에 맞는 흐름을 못 찾았어요 (서브가 너무 적거나 점수가 다른 경기 것). 최종 점수 없이 계산한 결과예요</p>` : st.final ? `<p class="desc">${all.filter(e => e.skipped && !e.no_rally).length ? `가짜로 본 서브 ${all.filter(e => e.skipped && !e.no_rally).map(e => fmtTime(e.t)).join(", ")}를 빼고 맞췄어요. 틀렸으면 그 서브를 '서브 아님'이나 팀으로 직접 고치세요` : "그대로 맞았어요"}</p>` : ""}
+      ${st.final && sm.final_failed ? `<p class="desc warn-t">넣은 최종 점수에 맞는 흐름을 못 찾았어요 (서브가 너무 적거나 점수가 다른 경기 것). 최종 점수 없이 계산한 결과예요</p>` : ""}
     </div>
     <div class="fin-fit">
       <label>첫 서브 시각 <small>경기 시작 서브. 그 전 장면(준비 중)은 서브에서 빼요</small></label>
       <div class="fin-row"><input class="sw-in st-in" id="stIn" value="${st.start_t != null ? fmtTime(st.start_t) + (st.start_t % 1 ? "." + Math.round(st.start_t % 1 * 10) : "") : ""}" placeholder="0:14" aria-label="첫 서브 시각 (분:초)">
         <button class="icon-btn sm" id="stNow">지금 시각</button><button class="icon-btn sm" id="stSet">적용</button>${st.start_t != null ? `<button class="icon-btn sm" id="stClear">해제</button>` : ""}</div>
     </div>
-    ${(() => { const n = suspects().length, c = r.summary.count || {}; return n || (c.extra ?? 0) !== 0 ? `<p class="desc rv-link">${c.extra > 0 ? `<b class="warn-t">${c.extra}개 더 셈</b> · ` : c.extra < 0 ? `<b class="warn-t">${-c.extra}개 덜 셈</b> · ` : ""}의심 서브 ${n}개 → <b>영상 아래 검토 칸</b>에서 고치세요</p>` : ""; })()}
-    <div class="tabs seg ev-tabs" id="evFilter">${[["A", nm("A") + " 득점"], ["B", nm("B") + " 득점"], ["cand", "후보"], ["all", "전체"]].map(([k, l]) => `<button data-f="${k}" class="${(["A", "B", "cand", "all"].includes(S.evFilter) ? S.evFilter : "A") === k ? "on" : ""}">${l} <i></i></button>`).join("")}</div>
-    <p class="desc ev-hint">시간은 랠리 시작 → 끝(다음 서브)이에요. 줄을 누르면 그 랠리 영상이 나와요. 득점 팀이 틀리면 바꾸고, 없던 랠리면 '득점 아님', 놓친 랠리는 '후보'에서 넣으세요</p>
-    <ul class="evlist" id="evlist"></ul>
-    <div class="btn-row"><button class="icon-btn sm" id="addServe">지금 시점에 서브 추가</button><button class="icon-btn sm" id="addPoint">마지막 랠리 승자 추가</button></div>
+    <p class="desc">득점 목록 · 놓친 득점 추가 · 후보 검토는 <b>영상 바로 아래</b>에 있어요.</p>
     <button class="icon-btn" id="toLabel" style="width:100%;margin-top:10px" title="지금 남은 서브와 서브 팀, 최종 점수를 영상 정답 라벨로 보내요">영상 정답 라벨로 보내기</button>
-    <button class="cta" id="toSave" style="margin-top:10px">편집 끝 · 저장하러 가기</button>` : `
-    <p class="desc">편집한 점수로 영상을 만들어요. 고칠 게 남았으면 <a href="#" id="toEdit">← 편집으로</a></p>
+    <button class="cta" id="toSave" style="margin-top:10px">수정 끝 · 결과 보기</button>` : `
+    ${(() => { const n = suspects().length; return `<button class="icon-btn edit-go" id="toEdit">점수 수정하기${n ? ` · <b class="warn-t">확인 필요 ${n}개</b>` : ""}</button>`; })()}
+    <p class="desc">점수가 틀렸으면 위 버튼으로 수정 페이지에서 고치세요. 고친 점수는 여기 영상·스코어보드에 바로 반영돼요.</p>
     <h3>대회 정보</h3>
     ${titleFields(st)}
     <p class="desc fname">받을 파일 이름 <b id="fnPrev">${esc(saveName(st))}.mp4</b></p>
@@ -1318,8 +1414,8 @@ function renderRPanel() {
     toast(`정답 ${r.marks}개를 보냈어요${r.final ? ` · 최종 ${r.final.A}:${r.final.B}` : ""}${r.tracking ? " · 추적을 시작했어요" : ""}`);
     window.open(r.url, "_blank");
   });
-  $("#toEdit")?.addEventListener("click", ev => { ev.preventDefault(); go(6); });
-  if (S.step === 6) renderReview(); else { const d = $("#rvDock"); if (d) d.innerHTML = ""; }
+  $("#toEdit")?.addEventListener("click", ev => { ev.preventDefault(); S.review = null; go(6); });
+  if (S.step === 6) renderEditDock();
   const setFinal = async (A, B) => {
     try { S.result = await api(`/api/videos/${S.vid}/final`, { method: "PATCH", json: { A, B } }); lastStateKey = ""; renderWorm(); renderRPanel(); toast(A == null ? "최종 점수를 해제했어요" : `${A}:${B}에 맞춰 다시 계산했어요`); }
     catch (e) { toast(e.message, true); }
@@ -1340,7 +1436,6 @@ function renderRPanel() {
   $("#stNow")?.addEventListener("click", () => { $("#stIn").value = fmtTime(video?.currentTime || 0) + "." + Math.floor((video?.currentTime || 0) % 1 * 10); });
   $("#stSet")?.addEventListener("click", () => { const t = parseMSS($("#stIn").value); if (t == null) { toast("0:14 처럼 분:초로 적어 주세요", true); return; } setStart(t); });
   $("#stClear")?.addEventListener("click", () => setStart(null));
-  if (S.step === 6) renderEvList();
   if ($("#addServe")) $("#addServe").onclick = async () => {
     const t = video.currentTime; const team = prompt(`${fmtTime(t)}에 서브한 팀은? A(${st.nameA}) 또는 B(${st.nameB})`, "A");
     if (!team) return; const T = team.trim().toUpperCase(); if (!["A", "B"].includes(T)) { toast("A 또는 B로 입력해 주세요", true); return; }
@@ -1439,11 +1534,12 @@ function renderEvList() {
   const r = S.result, st = r.setup, ul = $("#evlist"); if (!ul) return;
   const nm = t => esc(t === "A" ? st.nameA : st.nameB);
   const { items, cands } = pointItems();
-  const f = ["A", "B", "cand", "all"].includes(S.evFilter) ? S.evFilter : "A";
+  const f = ["A", "B", "cand"].includes(S.evFilter) ? S.evFilter : "A";
   const list = f === "cand" ? cands : f === "all" ? [...items, ...cands].sort((x, y) => x.e.t - y.e.t || (x.kind === "last") - (y.kind === "last"))
     : items.filter(it => it.team === f);   // 한 랠리는 득점한 팀 탭에만 (A·B 에 같은 시각이 겹치지 않게)
   // 탭 숫자
-  const cnt = { A: items.filter(i => i.team === "A" && i.kind !== "start").length, B: items.filter(i => i.team === "B" && i.kind !== "start").length, cand: cands.length };
+  const cnt = { A: items.filter(i => i.team === "A" && i.kind !== "start").length, B: items.filter(i => i.team === "B" && i.kind !== "start").length,
+    cand: cands.length + suspects().filter(e => !e.skipped).length };
   $$("#evFilter button").forEach(b => { const c = cnt[b.dataset.f]; const sp = b.querySelector("i"); if (sp) sp.textContent = c ?? ""; });
   if (!list.length) { ul.innerHTML = `<li class="empty-state">${f === "cand" ? "안 센 후보 장면이 없어요" : "득점이 없어요"}</li>`; return; }
   ul.innerHTML = list.map(it => {
@@ -1460,7 +1556,8 @@ function renderEvList() {
     } else if (it.kind === "point" || it.kind === "last") {
       what = `<span class="sw" style="background:var(--team${it.team})"></span><span class="nm">${nm(it.team)} 득점${it.kind === "last" ? " · 마지막 랠리" : ""}</span>`;
       btns = `<button class="icon-btn sm" data-a="${it.kind === "last" ? "last" : "set"}" data-team="${other}">${nm(other)} 득점으로 바꾸기</button>`
-        + (it.kind === "point" ? `<button class="icon-btn sm" data-a="remove" title="이 랠리가 없었던 것으로 (서브 아님)">득점 아님</button>` : "");
+        + (it.kind === "point" ? (e.manual ? `<button class="icon-btn sm undo" data-a="remove" title="직접 추가한 득점을 취소">추가 취소</button>`
+          : `<button class="icon-btn sm" data-a="remove" title="이 랠리가 없었던 것으로 (서브 아님)">득점 아님</button>`) : "");
     } else {
       const why = e.removed ? "지운 장면" : e.no_rally ? "서브 시도 · 뒤에 랠리 없음 (서브 실수?)" : e.rescued ? "놓쳤을 수 있는 서브" : "최종 점수에 맞추려고 뺀 장면";
       what = `<span class="nm cand-why">${why}</span>`;
@@ -1507,6 +1604,60 @@ function renderEvList() {
     });
   });
 }
+/* ---------------- 점수 수정 페이지: 영상 아래 (놓친 득점 추가 · 팀별 득점 · 후보 검토) ---------------- */
+function missGaps() {   // 서브 사이가 길게 빈 구간 (놓친 랠리가 있을 만한 곳). 서버가 준 빈 구간 + 25초 넘게 빈 곳
+  const r = S.result, live = r.events.filter(e => !e.removed && !e.skipped && e.server).sort((a, b) => a.t - b.t);
+  const out = (r.summary.count?.gaps || []).map(([a, b]) => [a, b]);
+  for (let i = 1; i < live.length; i++) {
+    const a = live[i - 1].rally_end ?? live[i - 1].t, b = live[i].t_still ?? live[i].t;
+    if (b - a > 25 && !out.some(([x, y]) => Math.abs(x - a) < 5)) out.push([a, b]);
+  }
+  out.sort((x, y) => x[0] - y[0]);
+  const merged = [];   // 겹치는 구간은 하나로
+  for (const [a, b] of out) { const m = merged[merged.length - 1]; if (m && a <= m[1]) m[1] = Math.max(m[1], b); else merged.push([a, b]); }
+  return merged.slice(0, 8);
+}
+function renderEditDock() {
+  const d = $("#editDock"); if (!d || !S.result) return;
+  const st = S.result.setup, nm = t => esc(t === "A" ? st.nameA : st.nameB);
+  const f = ["A", "B", "cand"].includes(S.evFilter) ? S.evFilter : "A";
+  if (S.review && f !== "cand") S.evFilter = "cand";
+  const g = missGaps();
+  d.innerHTML = `<div class="miss-bar">
+      <div class="mb-l"><b>놓친 득점 추가</b><span>영상에서 랠리가 끝난 순간 멈추고, 이긴 팀을 누르세요</span></div>
+      <span class="mb-now" id="mbNow"></span>
+      <button class="miss-btn A" data-add="A" title="키보드 1"><kbd>1</kbd>＋ ${nm("A")} 득점</button>
+      <button class="miss-btn B" data-add="B" title="키보드 2"><kbd>2</kbd>＋ ${nm("B")} 득점</button>
+    </div>
+    ${g.length ? `<div class="mb-gaps"><span>서브 없이 길게 빈 구간 · 놓친 랠리가 있을 수 있어요</span>${g.map(([a, b]) => `<button class="gap-chip" data-t="${a}">${fmtTime(a)} ~ ${fmtTime(b)} <i>${Math.round(b - a)}초</i></button>`).join("")}</div>` : ""}
+    <div class="seg ev-tabs big" id="evFilter">${[["A", nm("A") + " 득점"], ["B", nm("B") + " 득점"], ["cand", "후보 · 검토"]].map(([k, l]) => `<button data-f="${k}" class="${(S.review ? "cand" : f) === k ? "on" : ""}">${l} <i></i></button>`).join("")}</div>
+    ${(S.review || f === "cand") ? `<div id="rvBox">${reviewHtml()}</div>` : `<p class="desc ev-hint">시간은 랠리 시작 → 끝(다음 서브). 줄을 누르면 그 랠리를 재생해요. 득점 팀이 틀렸으면 바꾸고, 없던 랠리면 '득점 아님'</p>`}
+    <ul class="evlist big ${S.review ? "hidden" : ""}" id="evlist"></ul>`;
+  $$("#evFilter button", d).forEach(b => b.onclick = () => { S.review = null; S.evFilter = b.dataset.f; keepScroll(renderEditDock); });
+  $$("[data-add]", d).forEach(b => b.onclick = () => addMissed(b.dataset.add));
+  $$(".gap-chip", d).forEach(b => b.onclick = () => seek(+b.dataset.t, true));
+  renderEvList();
+  if (S.review || f === "cand") bindReview();
+}
+async function addMissed(team) {
+  if (!video || !S.result) return;
+  const r = S.result, st = r.setup, t = video.currentTime;
+  const live = r.events.filter(e => !e.removed && !e.skipped && e.server).sort((a, b) => a.t - b.t);
+  const last = live[live.length - 1];
+  const nm = x => x === "A" ? st.nameA : st.nameB;
+  // 서브 팀 = 직전 랠리 승자 → '이 순간 끝난 랠리를 team 이 이김' = 지금 시각에 team 서브 추가.
+  // 마지막 서브 뒤이고 마지막 랠리 승자가 아직 없으면 = 영상 마지막 랠리 승자
+  const near = r.events.find(e => !e.removed && !e.skipped && e.server && Math.abs(e.t - t) < 3);
+  if (near) { toast(`${fmtTime(near.t)}에 이미 센 서브가 있어요. 그 줄에서 득점 팀을 바꾸세요`, true); S.evFilter = near.server; selectEvent(near.id, false); renderEditDock(); return; }
+  const lastRally = last && t > last.t && !last.won;
+  await patch([lastRally ? { action: "add_point", t, team } : { action: "add_serve", t, team }]);
+  const ne = S.result.events.filter(e => e.manual && !e.removed).sort((a, b) => Math.abs(a.t - t) - Math.abs(b.t - t))[0];
+  S.evFilter = team; S.review = null; keepScroll(renderEditDock);
+  if (ne) { S.selEvent = ne.id; S.selKind = lastRally ? "last" : "point"; const li = rowOf(ne.id, S.selKind); if (li) { $$(".ev-item").forEach(x => x.classList.toggle("cur", x === li)); li.scrollIntoView({ block: "center", behavior: "smooth" }); } }
+  const sc = ne?.score_after || ne?.score;
+  toast(`${fmtTime(t)}에 끝난 랠리 → ${nm(team)} 득점 추가${sc ? ` · 점수 ${sc.A}:${sc.B}` : ""} · 잘못 넣었으면 그 줄의 '추가 취소'`);
+}
+
 /* ---------------- 대회 정보 (오른쪽 위 글 · 저장 파일 이름) ---------------- */
 const EVENTS = ["남복", "여복", "혼복", "남단", "여단"];
 function titleFields(st) {
@@ -1565,12 +1716,11 @@ function reviewHtml() {
   const spareHtml = spares.length ? `<div class="spare"><p class="rv-head">놓쳤을 수 있는 서브 <b>${spares.length}</b>개 · 장면을 보고 서브면 넣은 팀을, 아니면 '아님'</p>
     <ol class="sus spare-list">${spares.map(e => `<li data-id="${e.id}"><span class="tm">${fmtTime(e.t)}${e.no_rally ? ` <small title="서브 대형은 맞는데 뒤에 랠리가 없어요. 서브 실수였으면 서브한 팀을 누르세요">서브 실수?${e.retry ? ` · ${e.retry}번 시도` : ""}</small>` : ""}</span>
       <span class="sp-btns"><button class="icon-btn sm" data-sa="watch">보기</button><button class="icon-btn sm" data-sa="A">${nm("A")} 서브</button><button class="icon-btn sm" data-sa="B">${nm("B")} 서브</button><button class="icon-btn sm" data-sa="remove">아님</button></span></li>`).join("")}</ol></div>` : "";
+  void spareHtml; void gaps;   // 놓쳤을 수 있는 서브는 아래 후보 목록, 빈 구간은 '놓친 득점 추가' 바에서
   return `<div class="review">
-    <div class="rv-title">검토 · 수동 수정</div>
     <p class="rv-head">${head}</p>
-    ${show.length ? `<ol class="sus">${list}</ol><button class="cta sm" id="rvStart">검토 시작 · 의심 순서대로 ${show.length}개 보기</button>` : ""}
-    ${spareHtml}
-    ${gaps}</div>`;
+    ${show.length ? `<div class="rv-sub">의심 서브 <span>판정이 의심스러운 순서 · 누르면 그 장면부터 검토</span></div><ol class="sus">${list}</ol><button class="cta sm" id="rvStart">검토 시작 · 의심 순서대로 ${show.length}개 보기</button>` : ""}
+    <div class="rv-sub" style="margin-top:12px">안 센 장면 <span>놓쳤을 수 있는 서브 · 최종 점수에 맞추려고 뺀 장면 · 지운 장면</span></div></div>`;
 }
 function reviewCard() {
   const rv = S.review, r = S.result, e = r.events.find(x => x.id === rv.ids[rv.i]);
@@ -1624,7 +1774,7 @@ function bindSpares() {
 function bindReview() {
   bindSpares();
   $("#rvStart")?.addEventListener("click", () => { S.review = { ids: suspects().slice(0, Math.max(5, (S.result.summary.count?.extra > 0 ? S.result.summary.count.extra : 0) + 3)).map(e => e.id), i: 0 }; reviewGo(0); });
-  $("#rvEnd")?.addEventListener("click", () => { S.review = null; renderRPanel(); });
+  $("#rvEnd")?.addEventListener("click", () => { S.review = null; S.evFilter = "cand"; renderRPanel(); });
   $$(".review [data-r]").forEach(b => b.onclick = () => reviewAct(b.dataset.r));
   $$(".sus li").forEach(li => li.onclick = () => { const ids = $$(".sus li").map(x => x.dataset.id); S.review = { ids, i: ids.indexOf(li.dataset.id) }; reviewGo(S.review.i); });
   $$(".review .gap").forEach(a => a.onclick = ev => { ev.preventDefault(); seek(+a.dataset.t, true); });
@@ -2206,6 +2356,9 @@ function mPollRender() {
 document.addEventListener("keydown", e => {
   if (e.target.matches("input:not([type=range]), textarea") || e.target.closest(".handle")) return;
   if (mKey(e)) { e.preventDefault(); return; }   // 직접 기록 · 점수 기록 화면
+  if (S.step === 6 && !S.review && (e.key === "1" || e.key === "2") && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    e.preventDefault(); addMissed(e.key === "1" ? "A" : "B"); return;
+  }
   if (S.step === 6 && S.review) {
     const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
     const a = { x: "remove", ㅌ: "remove", Enter: "confirm", a: "A", ㅁ: "A", b: "B", ㅠ: "B", n: "next", ㅜ: "next" }[k];
@@ -2241,5 +2394,5 @@ window.addEventListener("resize", () => { if (S.step >= 6 && S.result) renderWor
 
 /* ---------------- 시작 ---------------- */
 checkHealth();
-const mh = decodeURIComponent(location.hash).match(/^#\/v\/([A-Za-z0-9가-힣_-]+)(?:\/(m?\d))?/);
-if (mh) openVideo(mh[1], mh[2] == null ? undefined : mh[2].startsWith("m") ? mh[2] : +mh[2]); else go(0);
+const mh = decodeURIComponent(location.hash).match(/^#\/v\/([A-Za-z0-9가-힣_-]+)(?:\/(m?\d|edit))?/);
+if (mh) openVideo(mh[1], mh[2] == null ? undefined : mh[2] === "edit" ? 6 : mh[2].startsWith("m") ? mh[2] : +mh[2]); else go(0);

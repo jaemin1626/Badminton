@@ -679,3 +679,79 @@ main.m-save{grid-template-columns:minmax(0,1fr) 380px;max-width:1180px}
 .pub-pick{display:flex;flex-direction:column;gap:4px;background:color-mix(in srgb,var(--accent) 12%,var(--panel));border:1px solid color-mix(in srgb,var(--accent) 40%,var(--line));border-radius:12px;padding:10px 12px;margin:0 0 12px;font-size:13px}
 .pub-pick b{font-size:14px}
 .pub-pick .link-btn{align-self:flex-start}
+
+/* ---- 선수 이름 (선수 선택) ---- */
+.member-row{display:flex;align-items:center;gap:6px;width:100%}
+.member-row .member{flex:none}
+.member-row .pname{flex:1;min-width:0;border:1px solid var(--line);background:var(--bg2);color:var(--ink);border-radius:8px;padding:4px 8px;font:500 13px "Noto Sans KR",sans-serif;outline:none}
+.member-row .pname:focus{border-color:var(--accent)}
+.team-card .members{flex-direction:column;align-items:stretch}
+
+/* ---- 편집 단계 아래 탭 · 움직임 분석 ---- */
+.move-dock{margin-top:12px;padding:12px 14px;border-radius:14px;background:var(--bg2)}
+.mv-top{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin-bottom:8px}
+.mv-note{font-size:11.5px;color:var(--muted)}
+.mv-warn{font-size:12px;color:var(--warn);margin:0 0 8px}
+.mv-empty{padding:18px;color:var(--muted);font-size:13px;text-align:center}
+.mv-cards{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.mv-card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.mv-card.A{border-left:4px solid var(--teamA)} .mv-card.B{border-left:4px solid var(--teamB)}
+.mv-h{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+.mv-h .dot{width:10px;height:10px;border-radius:3px;display:inline-block}
+.mv-sc{font-size:12px;color:var(--muted)}
+.mv-p{display:grid;grid-template-columns:1.4fr repeat(4,1fr);gap:6px;align-items:baseline;padding:5px 0;border-top:1px solid var(--line);font-variant-numeric:tabular-nums}
+.mv-p b{font-size:17px;font-weight:800}
+.mv-p i{font-style:normal;font-size:11px;color:var(--muted);margin-left:2px}
+.mv-nm{font-weight:700;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mv-hd{border-top:0;font-size:11px;color:var(--muted);padding-top:0}
+.mv-tot{font-size:12px;color:var(--muted);border-top:1px solid var(--line);padding-top:6px}
+.mv-tot b{color:var(--ink)}
+.mv-editor{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}
+.mv-editor input{flex:1;min-width:90px;border:1px solid var(--line);background:var(--bg2);color:var(--ink);border-radius:8px;padding:5px 8px;font:500 13px "Noto Sans KR",sans-serif}
+.cta.sm{padding:6px 14px;font-size:13px;width:auto}
+.mv-row{display:grid;grid-template-columns:170px 1fr;gap:10px;margin-top:10px}
+.mv-map,.mv-bars{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:8px 10px;min-width:0}
+.mv-sub{font-weight:700;font-size:13px;margin-bottom:4px}
+.mv-sub span{font-weight:400;font-size:11px;color:var(--muted);margin-left:4px}
+#mvMap{width:100%;display:block}
+.mv-bars{display:flex;flex-direction:column}
+.mv-bars svg{width:100%;flex:1;min-height:170px;display:block}
+.mv-bar{cursor:pointer}
+.mv-bar:hover rect:first-of-type{fill:color-mix(in srgb,var(--ink) 8%,transparent)}
+@media (max-width:900px){.mv-cards,.mv-row{grid-template-columns:1fr}.mv-map{max-width:220px}}
+
+/* 결과 페이지 → 점수 수정 */
+.edit-go{width:100%;justify-content:center;font-size:15px;padding:12px;margin:4px 0 8px;border-width:2px}
+
+/* ---- 점수 수정 페이지: 영상 아래 ---- */
+.edit-dock{margin-top:12px;padding:12px 14px;border-radius:14px;background:var(--bg2)}
+.miss-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px;border-radius:12px;background:var(--panel);border:2px solid color-mix(in srgb,var(--accent) 55%,var(--line))}
+.miss-bar .mb-l{display:flex;flex-direction:column;gap:2px;flex:1;min-width:200px}
+.miss-bar .mb-l b{font-size:16px}
+.miss-bar .mb-l span{font-size:12px;color:var(--muted)}
+.mb-now{font:700 16px "Barlow Condensed","Noto Sans KR",sans-serif;font-variant-numeric:tabular-nums;color:var(--muted);padding:6px 10px;border-radius:8px;background:var(--bg2)}
+.miss-btn{display:inline-flex;align-items:center;gap:8px;border:0;border-radius:12px;padding:12px 18px;font:800 16px "Noto Sans KR",sans-serif;color:#fff;cursor:pointer;transition:transform .15s var(--ease),filter .15s}
+.miss-btn:hover{filter:brightness(1.08);transform:translateY(-1px)}
+.miss-btn:active{transform:translateY(1px)}
+.miss-btn.A{background:var(--teamA)} .miss-btn.B{background:var(--teamB)}
+.miss-btn kbd{font:700 11px "Noto Sans KR",sans-serif;background:rgba(255,255,255,.25);border-radius:5px;padding:1px 6px}
+.mb-gaps{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:8px;font-size:12px;color:var(--muted)}
+.mb-gaps>span{margin-right:4px}
+.gap-chip{border:1px dashed var(--warn);background:transparent;color:var(--ink);border-radius:999px;padding:4px 10px;font:600 12px "Noto Sans KR",sans-serif;cursor:pointer}
+.gap-chip i{font-style:normal;color:var(--muted);margin-left:4px}
+.gap-chip:hover{background:color-mix(in srgb,var(--warn) 14%,transparent)}
+.ev-tabs.big{margin:14px 0 8px}
+.ev-tabs.big button{font-size:15px;padding:10px 8px;font-weight:700}
+.ev-tabs.big button i{font-style:normal;margin-left:4px;opacity:.75}
+.edit-dock .ev-hint{margin:0 0 8px}
+.edit-dock .review{margin:0 0 8px}
+.rv-sub{font-weight:700;font-size:13px;margin:6px 0 4px}
+.rv-sub span{font-weight:400;font-size:11.5px;color:var(--muted);margin-left:6px}
+.evlist.big{max-height:560px}
+.evlist.big .ev-item{grid-template-columns:120px 1fr 70px auto;padding:10px 12px;background:var(--panel)}
+.evlist.big .ev-item .tm{font-size:19px}
+.evlist.big .ev-item .who{font-size:14px}
+.evlist.big .ev-item .sc{font-size:22px;text-align:right}
+.evlist.big .ev-item .acts{grid-column:auto;display:flex;justify-content:flex-end}
+.evlist.big .ev-item .acts .undo{border-color:var(--warn);color:var(--warn)}
+@media (max-width:900px){.evlist.big .ev-item{grid-template-columns:90px 1fr 56px}.evlist.big .ev-item .acts{grid-column:1/-1}}
