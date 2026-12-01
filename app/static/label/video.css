@@ -2,6 +2,11 @@
 body.vl{--tA:#4f9bff;--tB:#ff6a55;--end:#c8f560;--sRest:#a08cff;--sShuttle:#ffc24d;--sProtest:#ff7fd0;--sLet:#4fd6c4;height:100vh;display:flex;flex-direction:column;overflow:hidden}
 .vl .seg.kind{display:flex;gap:2px;background:var(--panel);border-radius:9px;padding:3px}
 .vl .save{font:12px var(--mono);color:var(--muted)}
+.vl #srcSeg{display:flex;gap:2px;background:var(--panel);border-radius:9px;padding:3px}
+.vl #srcSeg[hidden],.vl #truthDl[hidden]{display:none}
+.vl #srcSeg button.segb{border:0;background:none;font:inherit;font-size:13px;color:var(--muted)}
+.vl #srcSeg button.segb.on{background:var(--line);color:var(--text);font-weight:700}
+.vl .vl-stage.truth .vl-board{display:none}
 .vl .save.bad{color:var(--rejB)}
 
 .vl-main{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 400px;gap:14px;padding:12px 16px}

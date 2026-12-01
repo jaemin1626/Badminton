@@ -76,8 +76,30 @@ async function openVideo(vid, at = null) {
   history.replaceState(null, "", `#${vid}`);
   document.title = `Smash Label · ${S.meta.name || vid}`;
   S.loaded = true;
+  S.src = "source"; showSrc(); checkTruthVideo(vid);
   render();
 }
+
+/* ---------------- 원본 / 스코어보드 영상 (정답 라벨 기준, data/videos/<영상>/<영상>.mp4) ---------------- */
+async function checkTruthVideo(vid) {
+  let ok = false;
+  try { const r = await fetch(`/api/videos/${vid}/stream?kind=truth_overlay`, { headers: { Range: "bytes=0-0" } }); ok = r.ok; } catch (e) { ok = false; }
+  if (S.vid !== vid) return;
+  $("#srcSeg").hidden = !ok; $("#truthDl").hidden = !ok;
+  if (ok) { const a = $("#truthDl"); a.href = `/api/videos/${vid}/stream?kind=truth_overlay`; a.download = `${S.meta.name ? S.meta.name.replace(/\.[^.]+$/, "") : vid}_스코어보드.mp4`; }
+}
+function showSrc() {
+  document.querySelectorAll("#srcSeg .segb").forEach(b => b.classList.toggle("on", b.dataset.src === S.src));
+  $(".vl-stage").classList.toggle("truth", S.src === "truth_overlay");
+}
+function setSrc(kind) {
+  if (!S.vid || kind === S.src) return;
+  const v = V(), t = v.currentTime, paused = v.paused, rate = v.playbackRate;
+  S.src = kind; showSrc();
+  v.src = `/api/videos/${S.vid}/stream${kind === "truth_overlay" ? "?kind=truth_overlay" : ""}`;
+  v.addEventListener("loadedmetadata", () => { v.playbackRate = rate; v.currentTime = t; if (!paused) v.play().catch(() => { }); }, { once: true });
+}
+document.querySelectorAll("#srcSeg .segb").forEach(b => b.addEventListener("click", e => { setSrc(b.dataset.src); e.currentTarget.blur(); }));
 
 /* ---------------- 저장 ---------------- */
 let saveT = null;
