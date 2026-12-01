@@ -83,6 +83,9 @@ class Params:
     still_px: float = 0.0         # 1이면 정지 판단에 화면 속 움직임(키 대비)도 써서 먼 쪽 위치 흔들림을 무시 (실험 중)
     lost_out: float = 0.1         # m, 마지막 위치가 라인 밖으로 이보다 멀면 '놓침'으로 보고 다시 찾기 (먼 쪽은 앞뒤 위치가 흔들려 라인 바로 뒤로 찍히기도 함)
     off_radius: float = 1.0       # m, 지정한 심판 자리 주변은 항상 선수 후보에서 제외
+    # (실험 중 · 기본 끔) 1이면 규칙이 지우던 후보를 지우지 않고 '예비'(alt)로 남긴다. 쓸지는 서브 확률·점수 계산이 정한다.
+    #   A: 짧은 랠리를 랠리로 못 봐서 두 정지 중 하나로 묶거나 대체하던 것, B: 직전 서브와 min_serve_gap 안이라 버리던 것
+    keep_alt: float = 0.0
 
 
 def slots_for(mode: str):
@@ -552,6 +555,12 @@ def _insert_tries(out: list, tries: list, fast, dt: float, params, note) -> list
             # 서브 준비 중 한 번 멈췄다가 다시 자리 잡은 것도 여기에 든다 (아주 흔함) → 서브 시각은 랠리가 시작된 뒤쪽 그대로
             note(n["i0"], last["i1"], "C", f"서브 시도 뒤 {nxt['t_still']:.1f}초에 다시 서브 → 뒤쪽 서브 하나로 묶음")
             nxt["retry"] = len(g) + 1
+            if params.keep_alt >= 0.5:   # 예비: 짧은 랠리(서브 실수 · 2구)였을 수도
+                m_ = dict(max(g, key=lambda x: x["t_end"] - x["t_still"]))
+                ts_ = min(m_["t_still"] + TRY_LAG, m_["t_end"])
+                m_.update(t=ts_, frame=int(round(ts_ * (m_["frame"] / max(m_["t"], 1e-6)))) if m_["t"] > 0 else m_["frame_still"],
+                          alt=True, alt_why="A 서브 시도 → 뒤 서브로 묶임")
+                add.append(m_)
             continue
         if prv is not None and (not moved(prv["i1"], n["i0"]) or n["t_still"] - prv["t_end"] < params.min_serve_gap):
             note(n["i0"], last["i1"], "C", f"끝나고 {params.rally_window}초 안에 랠리 없음 · 앞 서브 랠리 끝나고 서 있음")
@@ -844,6 +853,11 @@ def find_serves(tr: dict, mode: str = "doubles", params: Params = Params(), debu
     # 랠리 잠금: 앞 후보 뒤에 랠리가 없었으면 같은 서브 준비 → 뒤쪽 유지.
     # 랠리가 있었는데 너무 가까우면 랠리 중 멈춤 → 앞쪽 유지.
     out = []
+    alts = []   # keep_alt: 지우던 후보를 예비로
+
+    def keep(c_, why_):
+        if params.keep_alt >= 0.5:
+            alts.append(dict(c_, alt=True, alt_why=why_))
     for c in cands:
         if out:
             prev = out[-1]
@@ -858,9 +872,11 @@ def find_serves(tr: dict, mode: str = "doubles", params: Params = Params(), debu
                 if d_c < params.short_still and d_prev >= 2 * max(d_c, 0.1):
                     note(c["i0"], c["i1"], "C", f"{d_c:.1f}초 잠깐 멈춤 · 앞의 {d_prev:.1f}초 정지가 서브 준비",
                          **{k: c[k] for k in ("box", "boxes", "p_near", "view", "cues", "front")})
+                    keep(c, "A 잠깐 멈춤")
                     continue
                 note(prev["i0"], prev["i1"], "C", f"사이에 랠리 없이 {c['t_still']:.1f}초에 다시 멈춤 → 뒤쪽 정지로 대체",
                      **{k: prev[k] for k in ("box", "boxes", "p_near", "view", "cues", "front")})
+                keep(prev, "A 뒤쪽 정지로 대체됨")
                 out[-1] = c
                 continue
             if c["t_still"] - prev["t_end"] < params.min_serve_gap:
@@ -869,14 +885,23 @@ def find_serves(tr: dict, mode: str = "doubles", params: Params = Params(), debu
                 if d_prev < params.short_still and d_c >= 2 * max(d_prev, 0.1):
                     note(prev["i0"], prev["i1"], "C", f"{d_prev:.1f}초 잠깐 멈춤 → {c['t_still']:.1f}초부터 {d_c:.1f}초 멈춘 쪽이 서브 준비",
                          **{k: prev[k] for k in ("box", "boxes", "p_near", "view", "cues", "front")})
+                    keep(prev, "B 잠깐 멈춤 · 뒤쪽이 서브 준비")
                     out[-1] = c
                     continue
                 note(c["i0"], c["i1"], "C", f"직전 서브와 {c['t_still'] - prev['t_end']:.1f}초 (기준 {params.min_serve_gap}초) → 랠리 중 멈춤",
                      **{k: c[k] for k in ("box", "boxes", "p_near", "view", "cues", "front")})
+                keep(c, "B 직전 서브와 가까움")
                 continue
         out.append(c)
     out = _insert_tries(out, tries, fast, dt, params, note)
+    if alts:   # 예비는 정식 후보와 같은 시각이면 빼고 붙인다 (같은 정지가 두 번 들어가지 않게)
+        alts = [a_ for a_ in alts if not any(abs(a_["t_still"] - o["t_still"]) < 0.05 for o in out)]
+        for a_ in alts:
+            note(a_["i0"], a_["i1"], "OK", f"예비 서브 ({a_['alt_why']})")
+        out = sorted(out + alts, key=lambda c: c["t"])
     for c in out:
+        if c.get("alt"):
+            continue
         why = "서브 시도 · 뒤에 랠리 없음 (서브 실수 후보)" if c.get("no_rally") else "서브" + (" (다시 서브)" if c.get("retry") else "")
         note(c["i0"], c["i1"], "OK", why, **{k: c[k] for k in ("box", "boxes", "p_near", "view", "cues", "front", "seen", "pos")})
     for c in out:
@@ -888,9 +913,10 @@ def find_serves(tr: dict, mode: str = "doubles", params: Params = Params(), debu
     # 한 명만 튀어도(관중에게 옮겨 붙음 · 가려졌다 나타남 · 먼 쪽 위치 흔들림) 정지가 깨져 서브를 통째로 놓치는 것을 줄인다.
     # 전체를 느슨하게 하면 랠리 중 멈춤까지 잡히므로, 비정상적으로 긴 빈 구간에서만 쓴다.
     if params.rescue_gap > 0 and params.still_allow == 0 and out:
-        rel = find_serves(tr, mode, dataclasses.replace(params, still_allow=1, rescue_gap=0))
+        rel = find_serves(tr, mode, dataclasses.replace(params, still_allow=1, rescue_gap=0, keep_alt=0.0))
         t_last = float(t[-1])
-        bounds = [(a_["t_end"], b_["t_still"]) for a_, b_ in zip(out, out[1:])] + [(out[-1]["t_end"], t_last)]
+        main = [o for o in out if not o.get("alt")] or out
+        bounds = [(a_["t_end"], b_["t_still"]) for a_, b_ in zip(main, main[1:])] + [(main[-1]["t_end"], t_last)]
         add = []
         for lo, hi in bounds:
             if hi - lo < params.rescue_gap:
@@ -1180,6 +1206,7 @@ PS_W = 1.5          # 상태 모델 서브 확률(p_serve) 무게: 쓰면 PS_W·
 PS_MIN = 0.02       # 확률을 이보다 작게는 안 씀 (한 후보가 흐름 전체를 막지 않게)
 SKIP_COST = 4.0      # 최종 점수에 맞추려고 서브 하나를 '가짜'로 뺄 때 log-확률 감점 (짝/홀 어긋남 하나보다 크게)
 PARITY_PENALTY = 2.2   # 서브 위치가 점수 짝/홀과 다를 때 log-확률 감점
+ALT_NEED_FINAL = True  # 예비 후보(alt)는 최종 점수가 있을 때만 후보로 (없으면 가짜만 늘었음)
 # 같은 팀이 연달아 서브했는데(그 팀이 득점 → 칸이 바뀌어야 함) 두 서브 모두 서버·리시버 칸 판정이 같은 칸으로 일치하면,
 # 둘을 함께 세는 흐름에 감점. 앞·뒤 중 어느 쪽이 가짜인지 모르니 둘 다 의심 → 하나를 빼면 감점이 사라짐 (다른 근거로 고름)
 SAME_BOX_PEN = 2.0     # 정답 9개 영상: 2.0 까지는 그대로, 2.5 부터 화질 낮은 2016 영상(칸 판정 쌍 10개 중 3개 틀림)이 나빠짐
@@ -1336,7 +1363,9 @@ def _score_events(events: list, setup: dict, sides: dict):
         return e.get("no_rally") and not e.get("override") and not e.get("confirmed") and not soft(e)
     n_main = sum(1 for e in evs if not e.get("removed") and e.get("kind", "serve") == "serve" and not spare(e) and not weak(e))
     use_spare = bool(fin) and (SPARE_ALWAYS or n_main < fin["A"] + fin["B"])
-    active = [i for i, e in enumerate(evs) if not e.get("removed") and (use_spare or not spare(e)) and (fin or not weak(e))]
+    # 예비 후보(keep_alt: 규칙이 지우던 것)는 최종 점수를 알 때만 맞춰 보고 쓴다 (ALT_NEED_FINAL)
+    active = [i for i, e in enumerate(evs) if not e.get("removed") and (use_spare or not spare(e)) and (fin or not weak(e))
+              and (fin or not ALT_NEED_FINAL or not e.get("alt") or e.get("override") or e.get("confirmed"))]
     sw = detect_switch([e for e in evs if not spare(e) and not weak(e) and (not soft(e) or e["p_serve"] >= 0.5)], setup, sides)
     setup = {**setup, "switch_times": sw.get("times")}
     width = BEAM * 4 if fin else BEAM
@@ -1454,12 +1483,13 @@ def _score_events(events: list, setup: dict, sides: dict):
     for i, ev in enumerate(evs):
         ev["flags"] = []
         m.at_time(ev["t"])
-        if ev.get("removed") or ((spare(ev) or weak(ev)) and i not in choice):
+        if ev.get("removed") or ((spare(ev) or weak(ev) or ev.get("alt")) and i not in choice):
             ev.update(server=None, auto=None, conf=None, score=dict(m.score), game=m.game, games=list(m.games),
                       sides=dict(m.side))
             if not ev.get("removed"):   # 예비 서브 · 서브 시도인데 이번에 안 씀
                 ev["skipped"] = True
                 ev["flags"].append("서브 시도 · 뒤에 랠리 없음 (최종 점수를 넣으면 서브 실수인지 맞춰 봐요)" if weak(ev)
+                                   else "예비 후보 (최종 점수를 넣으면 맞춰 봐요)" if ev.get("alt")
                                    else "예비 서브 (서브가 모자랄 때만 씀 · 최종 점수를 넣으면 맞춰 봐요)")
             if ev.get("pre_start"):
                 ev["flags"].append("입력한 첫 서브 시각 전 (경기 전 준비)")
