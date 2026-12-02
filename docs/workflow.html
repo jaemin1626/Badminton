@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Smash Score 워크플로</title>
+<style>
+  body{margin:0;background:var(--background,#f7f8f6);color:var(--foreground,#18201b);font-family:var(--font-sans,system-ui,-apple-system,"Noto Sans KR",sans-serif);font-size:13px;line-height:1.45}
+  .wrap{max-width:1100px;margin:0 auto;padding:18px 16px 28px}
+  h1{font-size:20px;margin:0 0 2px}
+  .sub{color:var(--muted-foreground,#6b756e);margin:0 0 14px;font-size:12.5px}
+  .legend{display:flex;flex-wrap:wrap;gap:12px;margin:0 0 14px;font-size:12px;color:var(--muted-foreground,#6b756e)}
+  .tag{display:inline-block;font-size:10.5px;font-weight:700;padding:1px 7px;border-radius:999px;margin-left:4px;vertical-align:1px;white-space:nowrap}
+  .gpu{background:#ffe2cc;color:#8a3b00}
+  .cpu{background:#dbe9ff;color:#1c4b9a}
+  .web{background:#e3f6d5;color:#2f6a12}
+  .hum{background:#f3dcf6;color:#7a2a86}
+  .plan{background:#eceeed;color:#59625c;border:1px dashed #9aa39d}
+  .lane{border:1px solid var(--border,#dfe3df);border-radius:14px;padding:12px 12px 14px;margin:0 0 12px;background:var(--card,#fff);color:var(--card-foreground,#18201b)}
+  .lane h2{font-size:14px;margin:0 0 10px;display:flex;align-items:center;gap:8px}
+  .lane h2 .no{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--primary,#1d2a22);color:var(--primary-foreground,#fff);font-size:12px}
+  .lane h2 small{font-weight:400;color:var(--muted-foreground,#6b756e);font-size:12px}
+  .flow{display:flex;flex-wrap:wrap;align-items:stretch;gap:6px}
+  .box{flex:1 1 120px;min-width:118px;border-radius:10px;padding:8px 10px;background:var(--muted,#f1f3f1);border:1px solid var(--border,#dfe3df)}
+  .box b{display:block;font-size:13px;margin-bottom:2px}
+  .box span{display:block;font-size:11.5px;color:var(--muted-foreground,#5f6962)}
+  .box.key{border:2px solid #7fb24a;background:color-mix(in srgb,#c8f03c 14%,var(--card,#fff))}
+  .box.planned{border-style:dashed;opacity:.85}
+  .arr{display:flex;align-items:center;color:var(--muted-foreground,#8a948d);font-size:16px;flex:0 0 auto}
+  .split{display:grid;grid-template-columns:1fr 1fr;gap:6px;flex:2 1 260px}
+  .tabs{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin-top:6px}
+  .tabs i{font-style:normal;font-size:10.5px;text-align:center;padding:3px 2px;border-radius:6px;background:var(--card,#fff);border:1px solid var(--border,#dfe3df)}
+  .loop{margin-top:8px;font-size:12px;color:var(--muted-foreground,#5f6962);display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+  .loop em{font-style:normal;font-weight:700;color:var(--foreground,#18201b)}
+  .note{font-size:11.5px;color:var(--muted-foreground,#6b756e);margin-top:6px}
+  .row2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  @media (max-width:760px){.row2,.split{grid-template-columns:1fr}.arr{transform:rotate(90deg)}.tabs{grid-template-columns:repeat(2,1fr)}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Smash Score 워크플로</h1>
+  <p class="sub">배드민턴 복식 경기 영상 → 자동 점수 판정 → 결과물. 셔틀은 쓰지 않고 선수 4명의 위치·자세로 판정 (2026-12-02 기준)</p>
+  <div class="legend">
+    <span>실행 위치:</span><span class="tag gpu">GPU</span><span class="tag cpu">서버 CPU</span><span class="tag web">사용자 브라우저</span><span class="tag hum">사람</span><span class="tag plan">계획</span>
+  </div>
+
+  <!-- 1. 사용자 흐름 -->
+  <section class="lane">
+    <h2><span class="no">1</span>사용자 흐름 <small>운영 화면</small></h2>
+    <div class="flow">
+      <div class="box"><b>영상 업로드</b><span>mp4 · mov · 고정 카메라</span></div>
+      <div class="arr">→</div>
+      <div class="box"><b>방식 고르기</b><span>AI 자동 분석 / 직접 기록(A·B 키)</span></div>
+      <div class="arr">→</div>
+      <div class="box"><b>코트 · 선수 지정</b><span>자동 1차 지정 → 확인 · 선수 이름 <span class="tag hum">사람</span></span></div>
+      <div class="arr">→</div>
+      <div class="box"><b>경기 설정</b><span>21/25점 · 첫 서브 · 최종 점수(선택)</span></div>
+      <div class="arr">→</div>
+      <div class="box"><b>분석</b><span>줄 서서 하나씩 <span class="tag gpu">GPU</span></span></div>
+    </div>
+    <div class="flow" style="margin-top:6px">
+      <div class="box key" style="flex:2 1 300px"><b>결과 페이지</b><span>영상 + 실시간 스코어보드 · 점수 · 대회 정보</span>
+        <div class="tabs"><i>경기 리포트</i><i>하이라이트·챕터</i><i>점수 흐름</i><i>움직임 분석</i></div></div>
+      <div class="arr">⇄</div>
+      <div class="box" style="flex:1.4 1 220px"><b>점수 수정 페이지</b><span>놓친 득점 추가(1/2 키) · 팀 A/B 득점 목록 · 후보·검토 · 최종 점수 맞추기 <span class="tag hum">사람</span></span></div>
+      <div class="arr">→</div>
+      <div class="box" style="flex:1.4 1 220px"><b>내보내기</b><span>점수 영상 · 공개용(얼굴 모자이크 <span class="tag gpu">GPU</span>) · 하이라이트 <span class="tag cpu">CPU</span> · 리포트 PNG · 유튜브 챕터 <span class="tag web">브라우저</span></span></div>
+    </div>
+  </section>
+
+  <!-- 2. 분석 엔진 -->
+  <section class="lane">
+    <h2><span class="no">2</span>분석 엔진 <small>app/vision · analysis · state_net · movement</small></h2>
+    <div class="flow">
+      <div class="box"><b>① 사람 검출 · 자세</b><span>YOLOv7 · AlphaPose (ONNX) <span class="tag gpu">GPU</span></span></div>
+      <div class="arr">→</div>
+      <div class="box"><b>② 선수 4명 추적</b><span>코트 좌표(m) · 가려짐 유지 · 카메라 흔들림 보정</span></div>
+      <div class="arr">→</div>
+      <div class="box"><b>③ 서브 후보 (규칙)</b><span>4명 멈춤 → 서브 대형 → 곧바로 랠리 <span class="tag cpu">CPU</span></span></div>
+      <div class="arr">→</div>
+      <div class="split">
+        <div class="box"><b>④ 진짜 서브?</b><span>상태 모델(TCN: 대기·준비·서브·랠리) → 판별기 → p_serve</span></div>
+        <div class="box"><b>⑤ 어느 쪽 서브?</b><span>센터라인·팀원 위치 단서 × 학습 가중치 → p_near</span></div>
+      </div>
+      <div class="arr">→</div>
+      <div class="box key"><b>⑥ 점수 흐름 (빔 서치)</b><span>A/B/가짜 가설 × 짝·홀 칸 규칙 · 코트 교대 · 최종 점수</span></div>
+      <div class="arr">→</div>
+      <div class="box"><b>⑦ 결과</b><span>서브 팀 = 직전 랠리 승자 → 랠리 끝에 +1 · 움직임 분석</span></div>
+    </div>
+    <p class="note">처음 보는 경기 4개: 서브 135/140(96%) 검출 · 서브 팀 133/140. 놓친 서브 대부분은 ③ 규칙 단계(짧은 랠리 · 먼 쪽 위치 흔들림)</p>
+  </section>
+
+  <div class="row2">
+    <!-- 3. 데이터·학습 -->
+    <section class="lane">
+      <h2><span class="no">3</span>데이터 · 학습 루프 <small>tools/ · 라벨 페이지</small></h2>
+      <div class="flow">
+        <div class="box"><b>정답 라벨</b><span>/label/video: 서브 팀 A/B · 랠리 끝 E · 중단 구간 <span class="tag hum">사람</span> · 14경기</span></div>
+        <div class="arr">→</div>
+        <div class="box"><b>학습</b><span>상태 모델 · 판별기 · 서브 쪽 가중치 <span class="tag gpu">GPU</span></span></div>
+      </div>
+      <div class="flow" style="margin-top:6px">
+        <div class="box"><b>평가</b><span>영상 하나 빼고 검증 + 처음 보는 영상</span></div>
+        <div class="arr">→</div>
+        <div class="box"><b>운영 모델 교체</b><span>나빠진 영상이 없을 때만 · 백업 후</span></div>
+      </div>
+      <div class="loop">↺ <em>수정 페이지에서 고친 결과</em> → '정답 라벨로 보내기' → 다시 학습 데이터로</div>
+      <p class="note">보조 데이터: AI-Hub 이미지 5.3만 장(서버 고르기 모델). 공개 데이터셋은 조사 결과 학습에 쓰지 않기로</p>
+    </section>
+
+    <!-- 4. 운영 인프라 -->
+    <section class="lane">
+      <h2><span class="no">4</span>운영 · 배포 <small>docs/home_pc_setup.md</small></h2>
+      <div class="flow">
+        <div class="box"><b>지금</b><span>회사 A100 서버 · 내부망 · 필요할 때만 켬</span></div>
+        <div class="arr">→</div>
+        <div class="box planned"><b>집 PC (RTX 3080)</b><span>FastAPI 서버 · GPU 약 8GB · 15분 경기 8~12분(어림) <span class="tag plan">계획</span></span></div>
+      </div>
+      <div class="flow" style="margin-top:6px">
+        <div class="box planned"><b>Cloudflare Tunnel</b><span>도메인 · HTTPS · 껐다 켰다 운영 <span class="tag plan">계획</span></span></div>
+        <div class="arr">→</div>
+        <div class="box planned"><b>회원 · 영상 관리</b><span>카카오/구글 로그인 · 초대제 · 내 영상만 · 대기열 저장 <span class="tag plan">계획</span></span></div>
+      </div>
+      <p class="note">그 전엔 Cloudflare Access(이메일 허용 목록)로 임시 보호</p>
+    </section>
+  </div>
+</div>
+</body>
+</html>
