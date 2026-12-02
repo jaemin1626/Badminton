@@ -755,3 +755,49 @@ main.m-save{grid-template-columns:minmax(0,1fr) 380px;max-width:1180px}
 .evlist.big .ev-item .acts{grid-column:auto;display:flex;justify-content:flex-end}
 .evlist.big .ev-item .acts .undo{border-color:var(--warn);color:var(--warn)}
 @media (max-width:900px){.evlist.big .ev-item{grid-template-columns:90px 1fr 56px}.evlist.big .ev-item .acts{grid-column:1/-1}}
+
+/* ---- 결과 페이지 탭 · 경기 리포트 · 점수 흐름 수치 ---- */
+.res-tabs{margin-top:12px}
+.res-tabs button{font-size:15px;font-weight:700;padding:10px 8px}
+.res-pane{margin-top:10px}
+.report-dock{padding:14px;border-radius:14px;background:var(--bg2)}
+.rp-wrap{display:grid;grid-template-columns:minmax(0,480px) 1fr;gap:18px;align-items:start}
+#rpCanvas{width:100%;height:auto;border-radius:12px;box-shadow:var(--shadow);display:block}
+.rp-side{display:flex;flex-direction:column;gap:10px}
+.rp-side .cta{width:auto}
+.flow-stats{margin-bottom:10px}
+.fs-row{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}
+.fs-k{background:var(--bg2);border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;gap:2px}
+.fs-k span{font-size:12px;color:var(--muted)}
+.fs-k b{font:800 22px "Barlow Condensed","Noto Sans KR",sans-serif}
+.fs-k b em{font-style:normal;font-size:15px;font-family:"Noto Sans KR",sans-serif}
+.fs-k i{font-style:normal;font-size:11px;color:var(--muted)}
+.tA{color:var(--teamA)} .tB{color:var(--teamB)}
+.fs-runs{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:8px;font-size:12px;color:var(--muted)}
+.fs-runs>span{margin-right:4px}
+.run-chip{border:1px solid var(--line);background:var(--panel);border-radius:999px;padding:4px 10px;font:700 12px "Noto Sans KR",sans-serif;cursor:pointer}
+.run-chip i{font-style:normal;font-weight:400;color:var(--muted);margin-left:4px}
+@media (max-width:900px){.rp-wrap{grid-template-columns:1fr}.fs-row{grid-template-columns:repeat(2,1fr)}}
+
+.rp-scene{display:flex;flex-direction:column;gap:6px;padding:12px;border-radius:12px;background:var(--panel);border:1px solid var(--line)}
+.rp-scene span{font-size:13px;color:var(--muted)}
+
+/* ---- 하이라이트 · 챕터 ---- */
+.hl-dock{padding:14px;border-radius:14px;background:var(--bg2)}
+.hl-grid{display:grid;grid-template-columns:1.3fr 1fr;gap:16px}
+.hl-col{display:flex;flex-direction:column;gap:10px;min-width:0}
+.hl-head{display:flex;flex-direction:column;gap:2px}
+.hl-head span{font-size:12px;color:var(--muted)}
+.hl-list{list-style:none;margin:0;padding:0;display:grid;gap:6px;max-height:460px;overflow:auto}
+.hl-list li{display:grid;grid-template-columns:auto 1fr auto auto auto;gap:10px;align-items:center;padding:8px 10px;border-radius:10px;background:var(--panel);border:1px solid var(--line);opacity:.6}
+.hl-list li.on{opacity:1;border-color:color-mix(in srgb,var(--accent) 60%,var(--line))}
+.hl-list label{display:flex;align-items:center;gap:8px;cursor:pointer}
+.hl-list .tm{font:700 17px "Barlow Condensed","Noto Sans KR",sans-serif}
+.hl-list .why{display:flex;flex-wrap:wrap;gap:4px}
+.hl-list .why em{font-style:normal;font-size:12px;padding:2px 8px;border-radius:999px;background:var(--bg2)}
+.hl-list .sc{font:800 17px "Barlow Condensed","Noto Sans KR",sans-serif}
+.hl-list .ln{font-size:12px;color:var(--muted)}
+.hl-make{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.hl-make .cta{width:auto}
+#chText{width:100%;box-sizing:border-box;font:13px/1.6 ui-monospace,"Noto Sans KR",monospace;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:10px;resize:vertical}
+@media (max-width:900px){.hl-grid{grid-template-columns:1fr}}

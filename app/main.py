@@ -351,6 +351,9 @@ def patch_meta(vid: str, body: dict):
     for k in ("step", "name", "mode", "mstep"):   # mode: auto(AI 분석) | manual(직접 기록) · mstep: 직접 기록 단계
         if k in body:
             meta[k] = body[k]
+    if "report_t" in body:   # 경기 리포트 배경 장면(초). None 이면 자동(가장 긴 랠리 가운데)
+        v = body["report_t"]
+        meta["report_t"] = None if v is None else max(0.0, float(v))
     # 방식을 바꾸면 점수 영상에 쓸 result.json 도 그 방식 것으로 (AI 결과 ↔ 직접 기록)
     cur = read_json(d / "result.json")
     cur_manual = bool(cur and (cur.get("setup") or {}).get("input") == "manual")
@@ -1010,13 +1013,22 @@ def get_manual(vid: str):
     return read_json(vdir(vid) / "manual.json") or {"setup": None, "points": [], "highlights": [], "confirmed": False}
 
 
+class HighlightReq(BaseModel):
+    segments: list[dict] = Field(default_factory=list)   # [{t0, t1}] AI 분석 결과 페이지에서 고른 구간. 비우면 직접 기록의 구간
+
+
 @app.post("/api/videos/{vid}/highlight")
-def make_highlight(vid: str):
-    """직접 기록의 하이라이트 구간들을 점수판과 함께 잘라 이어 붙인 영상 (highlight.mp4)."""
+def make_highlight(vid: str, body: HighlightReq | None = None):
+    """하이라이트 구간들을 점수판과 함께 잘라 이어 붙인 영상 (highlight.mp4).
+    구간: 요청에 segments 가 있으면 그것(결과 페이지 자동 하이라이트), 없으면 직접 기록의 S·E 구간."""
     d = vdir(vid)
     m, res = read_json(d / "manual.json"), read_json(d / "result.json")
     if res:
         fill_frames(res.get("events") or [], res.get("fps"))
+    segs = [{"t0": max(0.0, float(x["t0"])), "t1": float(x["t1"])} for x in (body.segments if body else [])
+            if isinstance(x, dict) and "t0" in x and "t1" in x and float(x["t1"]) > float(x["t0"]) + 0.5]
+    if segs:
+        m = {"highlights": segs[:40]}
     if not m or not m.get("highlights"):
         raise HTTPException(400, "하이라이트 구간이 없어요. 점수 기록 화면에서 S(시작) · E(끝)로 골라 주세요")
     if res is None:

@@ -331,7 +331,7 @@ function renderStepper() {
   $$(".step", s).forEach(d => d.onclick = () => { const i = +d.dataset.i; if (i > mx) { toast(i >= 6 ? "분석이 끝나면 결과를 볼 수 있어요" : "앞 단계를 먼저 마쳐 주세요"); return; } go(i); });
 }
 function go(step) {
-  if (step === 7 && S.step !== 7) S.move = null;   // 점수를 고쳤을 수 있으니 움직임(랠리 득점 팀)은 다시 받기
+  if (step === 7 && S.step !== 7) { S.move = null; S.hl = null; }   // 점수를 고쳤을 수 있으니 움직임·하이라이트 후보는 다시   // 점수를 고쳤을 수 있으니 움직임(랠리 득점 팀)은 다시 받기
   S.step = step; setHash(); saveLocal();
   if (S.vid) api(`/api/videos/${S.vid}/meta`, { method: "PATCH", json: { step } }).catch(() => { });
   render();
@@ -434,7 +434,7 @@ function upload(f) {
 async function openVideo(id, step) {
   try {
     const meta = await api(`/api/videos/${id}`);
-    Object.assign(S, { vid: id, meta, man: null, mSel: -1, mode: null, suggest: null, result: null, review: null, people: [], detFrame: -1, assign: {}, pnames: {}, move: null, job: null, renderJob: null, selEvent: null,
+    Object.assign(S, { vid: id, meta, man: null, mSel: -1, mode: null, suggest: null, result: null, review: null, people: [], detFrame: -1, assign: {}, pnames: {}, move: null, hl: null, hlJob: null, job: null, renderJob: null, selEvent: null,
       cpts: [], clines: [], pick: null, sel: null, drag: null, fit: null });
     S.config = meta.config || null;
     const loc = loadLocal(id);
@@ -1151,7 +1151,11 @@ function renderResult(v) {
         <div class="flag" id="flag">확인 필요</div>
       </div>
       ${S.step === 6 ? `<div class="edit-dock" id="editDock"></div><div class="worm" id="worm"></div>`
-        : `<div class="worm" id="worm"></div><div class="move-dock" id="moveDock"></div>`}
+        : `<div class="seg res-tabs" id="resTabs">${[["report", "경기 리포트"], ["hl", "하이라이트 · 챕터"], ["flow", "점수 흐름"], ["move", "움직임 분석"]].map(([k, l]) => `<button data-r="${k}" class="${(S.resTab || "report") === k ? "on" : ""}">${l}</button>`).join("")}</div>
+          <div class="res-pane ${(S.resTab || "report") === "report" ? "" : "hidden"}" data-p="report"><div class="report-dock" id="reportDock"></div></div>
+          <div class="res-pane ${S.resTab === "hl" ? "" : "hidden"}" data-p="hl"><div class="hl-dock" id="hlDock"></div></div>
+          <div class="res-pane ${S.resTab === "flow" ? "" : "hidden"}" data-p="flow"><div class="flow-stats" id="flowStats"></div><div class="worm" id="worm"></div></div>
+          <div class="res-pane ${S.resTab === "move" ? "" : "hidden"}" data-p="move"><div class="move-dock" id="moveDock"></div></div>`}
     </section>
     <aside>
       <div class="card panel" id="rpanel"></div>
@@ -1166,8 +1170,9 @@ function renderResult(v) {
   video.addEventListener("error", () => { if (!S.meta.has_preview) toast("브라우저가 이 영상 형식을 재생하지 못해요. 잠시 후 변환된 영상으로 다시 열어 주세요", true); });
   $("#backRes")?.addEventListener("click", () => { S.review = null; go(7); });
   lastStateKey = "";   // 새로 그린 영상 위에 스코어보드를 다시 그리게
+  $$("#resTabs button").forEach(b => b.onclick = () => { S.resTab = b.dataset.r; $$("#resTabs button").forEach(x => x.classList.toggle("on", x === b)); renderResTab(); });
   renderWorm(); renderRPanel(); loop();
-  if (S.step === 7) renderMove();
+  if (S.step === 7) renderResTab();
   if (S.renderJob) pollRender();
 }
 function loop() {
@@ -1188,7 +1193,7 @@ function loop() {
   if (S.step === 6) { const n = $("#mbNow"); if (n) { const tx = `${fmtTime(t)} · 점수 ${st.score.A}:${st.score.B}`; if (n.textContent !== tx) n.textContent = tx; } }
   const head = $("#wormHead");
   if (head && S._worm) { const x = S._worm.x(t); head.setAttribute("x1", x); head.setAttribute("x2", x); }
-  if (S.step === 7 && S.move) drawMinimap(t);
+  if (S.step === 7 && S.resTab === "move" && S.move) drawMinimap(t);
   rafId = requestAnimationFrame(loop);
 }
 function seek(t, play = false) { if (!video) return; video.currentTime = Math.max(0, t); if (play) video.play().catch(() => { }); }
@@ -1280,6 +1285,267 @@ function drawRallyBars() {
   h += `<text x="${anc === "start" ? best * bw : anc === "end" ? (best + 1) * bw : bx}" y="${Math.max(10, 112 - Math.max(bv.A, bv.B) / mx * 105)}" font-size="10" fill="var(--accent, #c8f04a)" text-anchor="${anc}">가장 많이 뛴 랠리 · ${(b.t1 - b.t0).toFixed(0)}초</text>`;
   g.innerHTML = h;
   $$(".mv-bar", g).forEach(el => el.onclick = () => seek(+el.dataset.t - 1, true));
+}
+
+/* ---------------- 결과 페이지 탭 (경기 리포트 · 점수 흐름 · 움직임 분석) ---------------- */
+function renderResTab() {
+  const tab = S.resTab || "report";
+  $$(".res-pane").forEach(p => p.classList.toggle("hidden", p.dataset.p !== tab));
+  if (tab === "report") renderReport();
+  else if (tab === "hl") renderHighlights();
+  else if (tab === "flow") { renderWorm(); renderFlowStats(); }
+  else renderMove();
+}
+// 경기 흐름 수치: 랠리(서브 ~ 랠리 끝)와 득점 팀, 연속 득점, 리드 변경
+function matchStats() {
+  const r = S.result, st = r.setup;
+  const live = r.events.filter(e => !e.removed && !e.skipped && e.server && e.kind !== "point").sort((a, b) => a.t - b.t);
+  const rallies = live.map((e, k) => {
+    const nx = live[k + 1];
+    const known = e.rally_end > e.t;   // 랠리 끝을 모르면 길이 계산(최장·평균)에서 뺀다 (쉬는 시간이 섞임)
+    const t1 = known ? e.rally_end : nx ? (nx.t_still ?? nx.t) - 1 : e.t + LAST_RALLY_S;
+    return { t0: e.t, t1, won: nx ? nx.server : e.won || null, known };
+  }).filter(x => x.won);
+  const sc = { A: +(st.scoreA || 0), B: +(st.scoreB || 0) };
+  let lead = 0, leadChanges = 0, ties = 0, maxLead = { team: null, n: 0 }, run = { team: null, n: 0, t0: 0, t1: 0 }, best = { ...run };
+  const runs = [];
+  for (const x of rallies) {
+    sc[x.won]++;
+    const d = sc.A - sc.B, l = Math.sign(d);
+    if (l !== 0 && lead !== 0 && l !== lead) leadChanges++;
+    if (l !== 0) lead = l; else ties++;
+    if (Math.abs(d) > maxLead.n) maxLead = { team: d > 0 ? "A" : "B", n: Math.abs(d) };
+    if (run.team === x.won) { run.n++; run.t1 = x.t1; } else { if (run.n >= 3) runs.push({ ...run }); run = { team: x.won, n: 1, t0: x.t0, t1: x.t1 }; }
+    if (run.n > best.n) best = { ...run };
+  }
+  if (run.n >= 3) runs.push({ ...run });
+  const kr = rallies.filter(x => x.known && x.t1 > x.t0), lens = kr.map(x => x.t1 - x.t0);
+  const li = lens.length ? lens.indexOf(Math.max(...lens)) : -1;
+  return { rallies, final: sc, leadChanges, ties, maxLead, best, runs,
+    longest: li >= 0 ? { len: lens[li], t0: kr[li].t0, won: kr[li].won } : null,
+    avg: lens.length ? lens.reduce((a, b) => a + b, 0) / lens.length : 0,
+    duration: rallies.length ? rallies[rallies.length - 1].t1 - rallies[0].t0 : 0 };
+}
+function renderFlowStats() {
+  const d = $("#flowStats"); if (!d || !S.result) return;
+  const m = matchStats(), st = S.result.setup, nm = t => esc(t === "A" ? st.nameA : st.nameB);
+  const chip = (k, v, sub = "") => `<div class="fs-k"><span>${k}</span><b>${v}</b>${sub ? `<i>${sub}</i>` : ""}</div>`;
+  d.innerHTML = `<div class="fs-row">
+      ${chip("최다 연속 득점", m.best.n ? `<em class="t${m.best.team}">${nm(m.best.team)}</em> ${m.best.n}점` : "–", m.best.n ? `${fmtTime(m.best.t0)} ~ ${fmtTime(m.best.t1)}` : "")}
+      ${chip("리드 변경", `${m.leadChanges}회`)}${chip("동점", `${m.ties}번`)}
+      ${chip("최대 점수 차", m.maxLead.n ? `<em class="t${m.maxLead.team}">${nm(m.maxLead.team)}</em> +${m.maxLead.n}` : "–")}
+      ${chip("최장 랠리", m.longest ? `${m.longest.len.toFixed(0)}초` : "–", m.longest ? `${fmtTime(m.longest.t0)} · ${nm(m.longest.won)} 득점` : "")}</div>
+    ${m.runs.length ? `<div class="fs-runs"><span>연속 득점 구간 (3점 이상) · 누르면 그 장면으로</span>${m.runs.map(x => `<button class="run-chip t${x.team}" data-t="${x.t0}">${nm(x.team)} ${x.n}연속 <i>${fmtTime(x.t0)}~${fmtTime(x.t1)}</i></button>`).join("")}</div>` : ""}`;
+  $$(".run-chip", d).forEach(b => b.onclick = () => seek(+b.dataset.t - 1, true));
+}
+
+/* ---------------- 자동 하이라이트 · 유튜브 챕터 ---------------- */
+// 랠리마다 '볼 만한 이유'를 붙여 고른다: 긴 랠리(상위 5) · 역전 · 연속 득점(4점째부터) · 동점 · 매치 포인트 · 마지막 랠리
+function highlightCands() {
+  const r = S.result, st = r.setup, m = matchStats(), R = m.rallies, nm = t => t === "A" ? st.nameA : st.nameB;
+  const target = +st.target || 21, sc = { A: +(st.scoreA || 0), B: +(st.scoreB || 0) };
+  const lenOf = x => x.known ? x.t1 - x.t0 : Math.min(x.t1 - x.t0, 12);
+  const longTop = R.map((x, i) => [lenOf(x), i]).filter(([l]) => l > 0).sort((a, b) => b[0] - a[0]).slice(0, 5).map(([, i]) => i);
+  let lead = 0, run = { team: null, n: 0 };
+  const out = R.map((x, i) => {
+    const why = [], before = { ...sc }; let w = 0;
+    const mp = (before.A >= target - 1 || before.B >= target - 1);
+    sc[x.won]++;
+    const d = sc.A - sc.B, l = Math.sign(d);
+    if (longTop.includes(i)) { why.push(`긴 랠리 ${lenOf(x).toFixed(0)}초`); w += 3 - longTop.indexOf(i) * 0.3; }
+    if (l !== 0 && lead !== 0 && l !== lead) { why.push(`${nm(x.won)} 역전`); w += 3; }
+    if (l === 0 && sc.A + sc.B >= target) { why.push(`${sc.A}:${sc.B} 동점`); w += 1.5; }
+    if (l !== 0) lead = l;
+    run = run.team === x.won ? { team: x.won, n: run.n + 1 } : { team: x.won, n: 1 };
+    if (run.n >= 4) { why.push(`${nm(x.won)} ${run.n}연속 득점`); w += 1 + run.n * 0.3; }
+    if (mp) { why.push("매치 포인트"); w += 2.5; }
+    if (i === R.length - 1) { why.push("경기 끝"); w += 3; }
+    const pad0 = 1.5, pad1 = 2.5, t1 = x.known ? x.t1 : Math.min(x.t1, x.t0 + 12);
+    return { i, t0: Math.max(0, x.t0 - pad0), t1: t1 + pad1, won: x.won, score: { ...sc }, why, w, len: lenOf(x) };
+  }).filter(c => c.why.length);
+  // 기본 선택: 점수 높은 순으로 2분 안쪽까지
+  let tot = 0; const pick = new Set();
+  for (const c of [...out].sort((a, b) => b.w - a.w)) { const dl = c.t1 - c.t0; if (tot + dl > 120 && pick.size >= 3) continue; pick.add(c.i); tot += dl; }
+  out.forEach(c => c.on = pick.has(c.i));
+  return out;
+}
+function chaptersText(mode) {
+  const r = S.result, st = r.setup, m = matchStats(), nm = t => t === "A" ? st.nameA : st.nameB;
+  const items = [[0, "경기 시작 전"]];
+  if (m.rallies.length) items.push([Math.max(0, m.rallies[0].t0 - 3), "경기 시작"]);
+  if (mode === "all") {
+    const sc = { A: +(st.scoreA || 0), B: +(st.scoreB || 0) };
+    m.rallies.forEach((x, i) => { sc[x.won]++; items.push([Math.max(0, x.t0 - 2), `${i + 1}번째 랠리 → ${nm(x.won)} 득점 (${sc.A}:${sc.B})`]); });
+  } else {
+    for (const c of S.hl || highlightCands()) items.push([c.t0, `${c.why.join(" · ")} (${c.score.A}:${c.score.B})`]);
+  }
+  items.sort((a, b) => a[0] - b[0]);
+  const keep = [];   // 유튜브 챕터: 0:00 시작 · 챕터끼리 10초 이상
+  for (const it of items) if (!keep.length || it[0] - keep[keep.length - 1][0] >= 10) keep.push(it);
+  keep[0][0] = 0;
+  const fmtC = t => { t = Math.floor(t); const h = Math.floor(t / 3600), mi = Math.floor(t % 3600 / 60), se = t % 60; return h ? `${h}:${String(mi).padStart(2, "0")}:${String(se).padStart(2, "0")}` : `${mi}:${String(se).padStart(2, "0")}`; };
+  const title = [st.tournament && st.tournament !== "-" ? st.tournament : "", [st.event, st.division].filter(Boolean).join(" ")].filter(Boolean).join(" ");
+  const fin = m.final;
+  return `${title ? title + " · " : ""}${st.nameA} ${fin.A} : ${fin.B} ${st.nameB}\n\n` + keep.map(([t, l]) => `${fmtC(t)} ${l}`).join("\n");
+}
+function renderHighlights() {
+  const d = $("#hlDock"); if (!d || !S.result) return;
+  if (!S.hl) S.hl = highlightCands();
+  const st = S.result.setup, nm = t => esc(t === "A" ? st.nameA : st.nameB);
+  const on = S.hl.filter(c => c.on), tot = on.reduce((a, c) => a + c.t1 - c.t0, 0);
+  const mode = S.chMode || "key";
+  d.innerHTML = `<div class="hl-grid">
+    <div class="hl-col">
+      <div class="hl-head"><b class="display" style="font-size:18px">자동 하이라이트</b><span>볼 만한 랠리를 골라 놨어요. 체크를 바꾸고 영상으로 만드세요</span></div>
+      <ul class="hl-list">${S.hl.map(c => `<li class="${c.on ? "on" : ""}" data-i="${c.i}">
+          <label><input type="checkbox" ${c.on ? "checked" : ""}><span class="tm">${fmtTime(c.t0)}</span></label>
+          <span class="why">${c.why.map(w => `<em>${esc(w)}</em>`).join("")}</span>
+          <span class="sc"><span style="color:var(--teamA)">${c.score.A}</span>:<span style="color:var(--teamB)">${c.score.B}</span></span>
+          <span class="ln">${(c.t1 - c.t0).toFixed(0)}초</span>
+          <button class="icon-btn sm" data-play>▶ 보기</button></li>`).join("") || `<li class="empty-state">고를 만한 장면이 없어요</li>`}</ul>
+      <div class="hl-make"><span><b>${on.length}개</b> · 약 ${fmtTime(tot)}</span>
+        <button class="cta" id="hlMake" ${on.length ? "" : "disabled"}>${S.hlJob ? "만드는 중…" : S.meta.has_highlight ? "하이라이트 영상 다시 만들기" : "하이라이트 영상 만들기"}</button>
+        <a class="icon-btn ${S.meta.has_highlight ? "" : "hidden"}" id="hlDl" href="/api/videos/${S.vid}/download/highlight.mp4">하이라이트 영상 받기</a></div>
+      <p class="desc">구간마다 그때 점수판이 같이 나와요. 점수를 고친 뒤에는 다시 만들어야 반영돼요.</p>
+    </div>
+    <div class="hl-col">
+      <div class="hl-head"><b class="display" style="font-size:18px">유튜브 챕터</b><span>전체 경기 영상을 올릴 때 설명란에 붙여 넣으면 장면별로 넘겨 볼 수 있어요</span></div>
+      <div class="seg" id="chMode"><button data-m="key" class="${mode === "key" ? "on" : ""}">주요 장면만</button><button data-m="all" class="${mode === "all" ? "on" : ""}">득점마다</button></div>
+      <textarea id="chText" readonly rows="14"></textarea>
+      <button class="icon-btn" id="chCopy">복사하기</button>
+      <p class="desc">원본 · 점수 영상 · 공개용 영상은 시간이 같아서 어느 것에 붙여도 맞아요. 유튜브 규칙대로 0:00 시작, 챕터 사이 10초 이상으로 맞췄어요.</p>
+    </div></div>`;
+  $("#chText").value = chaptersText(mode);
+  $$(".hl-list li[data-i]", d).forEach(li => {
+    const c = S.hl.find(x => x.i === +li.dataset.i);
+    li.querySelector("input").onchange = e => { c.on = e.target.checked; renderHighlights(); };
+    li.querySelector("[data-play]").onclick = () => playClip(c.t0, c.t1);
+  });
+  $$("#chMode button", d).forEach(b => b.onclick = () => { S.chMode = b.dataset.m; renderHighlights(); });
+  $("#chCopy").onclick = async () => { try { await navigator.clipboard.writeText($("#chText").value); toast("챕터를 복사했어요"); } catch { $("#chText").select(); document.execCommand("copy"); toast("챕터를 복사했어요"); } };
+  $("#hlMake").onclick = async () => {
+    try { S.hlJob = await api(`/api/videos/${S.vid}/highlight`, { method: "POST", json: { segments: S.hl.filter(c => c.on).map(c => ({ t0: c.t0, t1: c.t1 })) } }); pollHighlight(); }
+    catch (e) { toast(e.message, true); }
+  };
+  if (S.hlJob) pollHighlight();
+}
+function pollHighlight() {
+  const tick = async () => {
+    if (!S.hlJob) return;
+    try {
+      const j = await api(`/api/jobs/${S.hlJob.id}`);
+      const b = $("#hlMake"); if (b) { b.disabled = true; b.textContent = `만드는 중 ${Math.round(j.progress * 100)}%`; }
+      if (j.state === "done") { S.hlJob = null; S.meta.has_highlight = true; toast("하이라이트 영상을 만들었어요"); renderHighlights(); return; }
+      if (["error", "cancelled"].includes(j.state)) { S.hlJob = null; toast("하이라이트 만들기 실패: " + j.error, true); renderHighlights(); return; }
+    } catch (e) { S.hlJob = null; toast(e.message, true); return; }
+    setTimeout(tick, 1000);
+  };
+  tick();
+}
+
+/* ---------------- 경기 리포트 카드 (캔버스 1080×1350 · 화면 = 받는 PNG) ---------------- */
+async function renderReport() {
+  const d = $("#reportDock"); if (!d || !S.result) return;
+  d.innerHTML = `<div class="rp-wrap"><canvas id="rpCanvas" width="1080" height="1350"></canvas>
+    <div class="rp-side"><b class="display" style="font-size:20px">경기 리포트</b>
+      <p class="desc">이 경기를 한 장으로 정리했어요. 카톡·인스타에 바로 올릴 수 있는 세로 이미지(1080×1350)예요.</p>
+      <button class="cta" id="rpDl">이미지로 받기</button>
+      <div class="rp-scene"><b>배경 장면</b><span id="rpSceneTxt"></span>
+        <div class="btn-row"><button class="icon-btn sm" id="rpSceneSet" title="영상을 원하는 장면에 멈춘 뒤 누르세요">지금 영상 장면으로</button><button class="icon-btn sm" id="rpSceneSee">이 장면 보기</button><button class="icon-btn sm" id="rpSceneAuto">자동으로</button></div></div>
+      <p class="desc">대회명·선수 이름을 바꾸면 카드에도 반영돼요 (오른쪽 대회 정보 · 움직임 분석의 이름 바꾸기).</p></div></div>`;
+  if (!S.move) { try { S.move = await api(`/api/videos/${S.vid}/movement`); } catch { S.move = null; } }
+  await drawReport($("#rpCanvas"));
+  const setScene = async t => {
+    try { await api(`/api/videos/${S.vid}/meta`, { method: "PATCH", json: { report_t: t } }); S.meta.report_t = t; await drawReport($("#rpCanvas")); toast(t == null ? "배경을 자동(가장 긴 랠리)으로 되돌렸어요" : `배경 장면을 ${fmtTime(t)}로 바꿨어요`); }
+    catch (e) { toast(e.message, true); }
+  };
+  $("#rpSceneSet").onclick = () => { if (video) setScene(Math.round(video.currentTime * 10) / 10); };
+  $("#rpSceneAuto").onclick = () => setScene(null);
+  $("#rpSceneSee").onclick = () => { if (video && S._rpT != null) { seek(S._rpT); video.pause(); } };
+  $("#rpDl").onclick = () => $("#rpCanvas").toBlob(b => {
+    const a = document.createElement("a"); a.href = URL.createObjectURL(b); a.download = `${saveName(S.result.setup)}_리포트.png`; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  }, "image/png");
+}
+function loadImg(src) { return new Promise(res => { const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = src; }); }
+async function drawReport(cv) {
+  if (!cv) return;
+  const r = S.result, st = r.setup, m = matchStats(), M = S.move;
+  const css = getComputedStyle(document.documentElement);
+  const cA = css.getPropertyValue("--teamA").trim() || "#4f8bff", cB = css.getPropertyValue("--teamB").trim() || "#ff6a55", ACC = "#c8f03c";
+  const KR = '"Noto Sans KR", sans-serif', NUM = '"Barlow Condensed", "Noto Sans KR", sans-serif';
+  // 웹 글꼴은 쓰는 글자 묶음만 받아 오므로, 카드에 그릴 글자를 미리 받아 둔다 (안 하면 일부 한글이 네모로 나옴)
+  const txt = ["SMASH SCORE · 경기 리포트 점수 흐름 랠리 최장 평균 최다 연속 득점 리드 변경 경기 시간 가장 많이 뛴 선수 최고 속도 초 회 점 WIN AI 자동 판정 · 이동 거리는 추정치 배드민턴 0123456789.:m/s",
+    st.nameA, st.nameB, st.tournament, st.event, st.division, ...Object.values(M?.names || {})].filter(Boolean).join(" ");
+  try { await Promise.all(["800 100px " + NUM, "700 40px " + KR, "500 24px " + KR, "400 20px " + KR].map(f => document.fonts.load(f, txt))); } catch { }
+  const g = cv.getContext("2d"), W = 1080, H = 1350;
+  const fit = (txt, font, max) => { let s = parseInt(font.match(/(\d+)px/)[1]); g.font = font; while (g.measureText(txt).width > max && s > 12) { s -= 2; g.font = font.replace(/\d+px/, s + "px"); } };
+  const bg = g.createLinearGradient(0, 0, 0, H); bg.addColorStop(0, "#0d1512"); bg.addColorStop(1, "#11241a");
+  g.fillStyle = bg; g.fillRect(0, 0, W, H);
+  // 장면 사진 (가장 긴 랠리 가운데)
+  const auto = m.longest ? m.longest.t0 + m.longest.len / 2 : (S.meta.duration || 60) / 2;
+  const fps = S.meta.fps || 30, tf = S.meta.report_t != null ? S.meta.report_t : auto;
+  S._rpT = tf;
+  const st_ = $("#rpSceneTxt"); if (st_) st_.textContent = S.meta.report_t != null ? `직접 고름 · ${fmtTime(tf)}` : `자동 · 가장 긴 랠리 ${fmtTime(tf)}`;
+  const im = await loadImg(`/api/videos/${S.vid}/frames/${Math.round(tf * fps)}?w=1080`);
+  const IH = 520;
+  if (im) { const s = Math.max(W / im.width, IH / im.height); g.drawImage(im, (W - im.width * s) / 2, (IH - im.height * s) / 2, im.width * s, im.height * s); }
+  const sh = g.createLinearGradient(0, 0, 0, IH); sh.addColorStop(0, "rgba(10,16,13,.55)"); sh.addColorStop(.55, "rgba(10,16,13,.35)"); sh.addColorStop(1, "rgba(13,21,18,1)");
+  g.fillStyle = sh; g.fillRect(0, 0, W, IH);
+  // 머리말
+  g.fillStyle = ACC; g.font = `800 30px ${NUM}`; g.textAlign = "left"; g.textBaseline = "top"; g.fillText("SMASH SCORE · 경기 리포트", 56, 48);
+  const dm = (S.meta.name || "").match(/^(\d{4})(\d{2})(\d{2})/);
+  const head = [st.tournament && st.tournament !== "-" ? st.tournament : "", [st.event, st.division].filter(Boolean).join(" ")].filter(Boolean).join(" · ");
+  g.fillStyle = "#fff"; fit(head || "배드민턴 경기", `700 40px ${KR}`, W - 112); g.fillText(head || "배드민턴 경기", 56, 92);
+  if (dm) { g.fillStyle = "rgba(255,255,255,.75)"; g.font = `500 26px ${KR}`; g.fillText(`${dm[1]}.${dm[2]}.${dm[3]}`, 56, 146); }
+  // 점수
+  const fin = m.final, win = fin.A > fin.B ? "A" : fin.B > fin.A ? "B" : null;
+  const names = t => [0, 1].map(j => M?.names?.[`${t}${j}`]).filter(n => n && !/^[AB]팀-선수[AB]$/.test(n)).join(" · ");
+  const side = (t, x, align) => {
+    const tn = t === "A" ? st.nameA : st.nameB, col = t === "A" ? cA : cB;
+    g.textAlign = align; g.fillStyle = col; g.fillRect(align === "left" ? x : x - 8, 300, 8, 150);
+    const tx = align === "left" ? x + 26 : x - 26;
+    g.fillStyle = "#fff"; fit(tn, `800 40px ${KR}`, 330); g.fillText(tn, tx, 300);
+    const pn = names(t); if (pn) { g.fillStyle = "rgba(255,255,255,.7)"; fit(pn, `500 24px ${KR}`, 330); g.fillText(pn, tx, 350); }
+    if (win === t) { g.font = `800 26px ${NUM}`; const w = g.measureText("WIN").width + 24; const bx = align === "left" ? tx : tx - w; g.fillStyle = ACC; g.fillRect(bx, 392, w, 38); g.fillStyle = "#152000"; g.textAlign = "left"; g.fillText("WIN", bx + 12, 397); }
+  };
+  side("A", 56, "left"); side("B", W - 56, "right");
+  g.textAlign = "center"; g.font = `800 200px ${NUM}`; g.textBaseline = "alphabetic";
+  g.fillStyle = cA; g.fillText(String(fin.A), W / 2 - 120, 470); g.fillStyle = "rgba(255,255,255,.5)"; g.font = `800 120px ${NUM}`; g.fillText(":", W / 2, 455);
+  g.fillStyle = cB; g.font = `800 200px ${NUM}`; g.fillText(String(fin.B), W / 2 + 120, 470);
+  // 점수 흐름 (작은 그래프)
+  const gx = 56, gy = 610, gw = W - 112, gh = 230;
+  g.textBaseline = "top"; g.textAlign = "left"; g.fillStyle = "rgba(255,255,255,.85)"; g.font = `700 26px ${KR}`; g.fillText("점수 흐름", gx, gy - 46);
+  g.fillStyle = "rgba(255,255,255,.05)"; g.fillRect(gx, gy, gw, gh);
+  const n = m.rallies.length, top = Math.max(fin.A, fin.B, 1);
+  const X = i => gx + 10 + (gw - 20) * (n ? i / n : 0), Y = v => gy + gh - 10 - (gh - 20) * v / top;
+  for (const [t, col] of [["A", cA], ["B", cB]]) {
+    let v = +(st["score" + t] || 0); g.strokeStyle = col; g.lineWidth = 5; g.beginPath(); g.moveTo(X(0), Y(v));
+    m.rallies.forEach((x, i) => { if (x.won === t) { g.lineTo(X(i + 1), Y(v)); v++; g.lineTo(X(i + 1), Y(v)); } });
+    g.lineTo(X(n), Y(v)); g.stroke();
+  }
+  // 수치
+  const nm = t => t === "A" ? st.nameA : st.nameB;
+  const cells = [["랠리", `${m.rallies.length}`], ["최장 랠리", m.longest ? `${m.longest.len.toFixed(0)}초` : "–"], ["평균 랠리", `${m.avg.toFixed(1)}초`],
+    ["최다 연속 득점", m.best.n ? `${m.best.n}점` : "–", m.best.n ? nm(m.best.team) : ""], ["리드 변경", `${m.leadChanges}회`], ["경기 시간", fmtTime(m.duration)]];
+  const cw = (W - 112 - 40) / 3, ch = 130, cy = 900;
+  cells.forEach(([k, v, sub], i) => {
+    const x = 56 + (i % 3) * (cw + 20), y = cy + Math.floor(i / 3) * (ch + 20);
+    g.fillStyle = "rgba(255,255,255,.06)"; g.fillRect(x, y, cw, ch);
+    g.fillStyle = "rgba(255,255,255,.65)"; g.font = `500 24px ${KR}`; g.textAlign = "left"; g.fillText(k, x + 22, y + 18);
+    g.fillStyle = "#fff"; g.font = `800 56px ${NUM}`; g.fillText(v, x + 22, y + 52);
+    if (sub) { g.fillStyle = m.best.team === "A" ? cA : cB; fit(sub, `700 22px ${KR}`, cw - 40); g.textAlign = "right"; g.fillText(sub, x + cw - 20, y + 20); }
+  });
+  // 움직임 (있으면)
+  const ry = cy + 2 * (ch + 20) + 6;
+  if (M?.players) {
+    const ps = Object.entries(M.players).filter(([, p]) => p.dist);
+    const top1 = ps.sort((a, b) => b[1].dist - a[1].dist)[0], fast = [...ps].sort((a, b) => (b[1].max || 0) - (a[1].max || 0))[0];
+    g.textAlign = "left"; g.fillStyle = "rgba(255,255,255,.65)"; g.font = `500 24px ${KR}`;
+    if (top1) { g.fillText("가장 많이 뛴 선수", 56, ry); g.fillStyle = "#fff"; fit(`${M.names[top1[0]]} · ${top1[1].dist}m`, `700 30px ${KR}`, 460); g.fillText(`${M.names[top1[0]]} · ${top1[1].dist}m`, 56, ry + 32); }
+    if (fast?.[1].max) { g.fillStyle = "rgba(255,255,255,.65)"; g.font = `500 24px ${KR}`; g.fillText("최고 속도", 560, ry); g.fillStyle = "#fff"; fit(`${M.names[fast[0]]} · ${fast[1].max.toFixed(1)}m/s`, `700 30px ${KR}`, 460); g.fillText(`${M.names[fast[0]]} · ${fast[1].max.toFixed(1)}m/s`, 560, ry + 32); }
+  }
+  g.fillStyle = "rgba(255,255,255,.35)"; g.font = `500 20px ${KR}`; g.textAlign = "right"; g.fillText("AI 자동 판정 · 이동 거리는 추정치", W - 56, H - 44);
 }
 
 /* 점수 흐름 차트 */
