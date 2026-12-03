@@ -139,7 +139,7 @@ aside{display:flex;flex-direction:column;gap:14px;min-width:0}
 .team-card.A{border-left:5px solid var(--teamA)} .team-card.B{border-left:5px solid var(--teamB)}
 .members{display:flex;gap:6px;flex-wrap:wrap;min-height:28px}
 .member{font-size:12px;border-radius:999px;padding:4px 10px;color:#fff;font-weight:700;animation:pop .3s var(--ease)}
-.member.A{background:var(--teamA)} .member.B{background:var(--teamB)}
+.member.A{background:var(--teamA);color:var(--teamAink,#fff)} .member.B{background:var(--teamB);color:var(--teamBink,#fff)}
 .member.empty{background:transparent;border:1px dashed var(--line);color:var(--muted);font-weight:400;animation:none}
 
 .checks{list-style:none;margin:6px 0 0;padding:0;display:grid;gap:7px}
@@ -293,8 +293,8 @@ aside{display:flex;flex-direction:column;gap:14px;min-width:0}
 
 .final{display:flex;align-items:stretch;gap:10px;margin-bottom:14px}
 .final .side{flex:1;border-radius:14px;padding:12px 14px;color:#fff;position:relative;overflow:hidden;min-width:0}
-.final .side.A{background:linear-gradient(140deg,var(--teamA),color-mix(in srgb,var(--teamA) 60%,#000))}
-.final .side.B{background:linear-gradient(140deg,var(--teamB),color-mix(in srgb,var(--teamB) 60%,#000))}
+.final .side.A{background:linear-gradient(140deg,var(--teamA),color-mix(in srgb,var(--teamA) 60%,#000));color:var(--teamAink,#fff)}
+.final .side.B{background:linear-gradient(140deg,var(--teamB),color-mix(in srgb,var(--teamB) 60%,#000));color:var(--teamBink,#fff)}
 .final .side .nm{font-weight:700;font-size:13px;opacity:.95;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .final .side .sc{font:800 54px/1 "Barlow Condensed","Noto Sans KR",sans-serif;font-variant-numeric:tabular-nums}
 .final .side .gw{font-size:11px;opacity:.85}
@@ -733,7 +733,7 @@ main.m-save{grid-template-columns:minmax(0,1fr) 380px;max-width:1180px}
 .miss-btn{display:inline-flex;align-items:center;gap:8px;border:0;border-radius:12px;padding:12px 18px;font:800 16px "Noto Sans KR",sans-serif;color:#fff;cursor:pointer;transition:transform .15s var(--ease),filter .15s}
 .miss-btn:hover{filter:brightness(1.08);transform:translateY(-1px)}
 .miss-btn:active{transform:translateY(1px)}
-.miss-btn.A{background:var(--teamA)} .miss-btn.B{background:var(--teamB)}
+.miss-btn.A{background:var(--teamA);color:var(--teamAink,#fff)} .miss-btn.B{background:var(--teamB);color:var(--teamBink,#fff)}
 .miss-btn kbd{font:700 11px "Noto Sans KR",sans-serif;background:rgba(255,255,255,.25);border-radius:5px;padding:1px 6px}
 .mb-gaps{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:8px;font-size:12px;color:var(--muted)}
 .mb-gaps>span{margin-right:4px}
@@ -772,7 +772,7 @@ main.m-save{grid-template-columns:minmax(0,1fr) 380px;max-width:1180px}
 .fs-k b{font:800 22px "Barlow Condensed","Noto Sans KR",sans-serif}
 .fs-k b em{font-style:normal;font-size:15px;font-family:"Noto Sans KR",sans-serif}
 .fs-k i{font-style:normal;font-size:11px;color:var(--muted)}
-.tA{color:var(--teamA)} .tB{color:var(--teamB)}
+.tA{color:var(--teamAtx,var(--teamA))} .tB{color:var(--teamBtx,var(--teamB))}
 .fs-runs{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:8px;font-size:12px;color:var(--muted)}
 .fs-runs>span{margin-right:4px}
 .run-chip{border:1px solid var(--line);background:var(--panel);border-radius:999px;padding:4px 10px;font:700 12px "Noto Sans KR",sans-serif;cursor:pointer}
@@ -801,3 +801,16 @@ main.m-save{grid-template-columns:minmax(0,1fr) 380px;max-width:1180px}
 .hl-make .cta{width:auto}
 #chText{width:100%;box-sizing:border-box;font:13px/1.6 ui-monospace,"Noto Sans KR",monospace;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:10px;resize:vertical}
 @media (max-width:900px){.hl-grid{grid-template-columns:1fr}}
+
+.rule-in{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px}
+.rule-in input{width:80px;border:1px solid var(--line);background:var(--bg2);color:var(--ink);border-radius:8px;padding:7px 10px;font:700 16px "Barlow Condensed","Noto Sans KR",sans-serif}
+.rule-in small{flex-basis:100%;color:var(--muted);font-size:12px}
+
+/* 팀 색 고르기 */
+.cpick-row{display:flex;align-items:center;gap:10px;margin:4px 0}
+.cpick-row{gap:8px} .cpick-row .nm{flex:0 0 50px;font-weight:700;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cpick{display:flex;flex-wrap:wrap;gap:4px}
+.cpick button{width:20px;height:20px;flex:none;border-radius:50%;background:var(--c);border:1px solid rgba(0,0,0,.18);cursor:pointer;padding:0;transition:transform .12s var(--ease)}
+.cpick button:hover{transform:scale(1.12)}
+.cpick button.on{box-shadow:0 0 0 2px var(--panel),0 0 0 4px var(--ink)}
+.cpick button.taken{opacity:.28;cursor:not-allowed}

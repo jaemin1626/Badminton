@@ -24,10 +24,14 @@ def players_of(cfg: dict) -> list[dict]:
     out, no = [], 1
     for team, key in (("A", "1"), ("B", "2")):
         t = cfg["teams"][key]
-        pairs = sorted(zip(t.get("court_pos", []), t.get("bboxes", [])), key=lambda p: p[0][0])
+        # j = 지정 순서(선수 이름 칸 순서). 번호는 코트 왼쪽부터
+        pairs = sorted(enumerate(zip(t.get("court_pos", []), t.get("bboxes", []))), key=lambda p: p[1][0][0])
+        names = t.get("players") or []
         for i in range(per):
-            out.append({"no": no, "team": team, "idx": i, "name": t.get("name", f"팀 {team}"),
-                        "bbox": pairs[i][1] if i < len(pairs) else None})
+            j = pairs[i][0] if i < len(pairs) else i
+            nm = str(names[j] if j < len(names) else "" or "").strip() or f"{team}팀-선수{'AB'[j] if j < 2 else j + 1}"
+            out.append({"no": no, "team": team, "idx": i, "name": t.get("name", f"팀 {team}"), "player": nm,
+                        "bbox": pairs[i][1][1] if i < len(pairs) else None})
             no += 1
     return out
 

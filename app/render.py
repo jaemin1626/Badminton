@@ -22,6 +22,25 @@ TEAM = {"A": _hex("#2f6ff2"), "B": _hex("#f2553f")}
 ACCENT, ACCENT_INK = _hex("#c8f03c"), _hex("#1d2a00")
 
 
+def team_rgb(setup: dict, t: str):
+    """setup.colorA / colorB (#rrggbb, 사용자가 고른 팀 색). 없으면 기본 파랑/빨강"""
+    c = str((setup or {}).get("color" + t) or "")
+    if len(c) == 7 and c[0] == "#":
+        try:
+            return _hex(c)
+        except ValueError:
+            pass
+    return TEAM[t]
+
+
+def _lum(rgb) -> float:
+    def f(v):
+        v /= 255
+        return v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4
+    r, g, b = (f(v) for v in rgb)
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
 @lru_cache(maxsize=None)
 def _font(name: str, size: int, weight: int | None = None):
     f = ImageFont.truetype(str(ASSETS / name), size)
@@ -54,7 +73,10 @@ def scoreboard(state: dict, setup: dict, scale: float, pop: float = 0.0) -> Imag
         y = top + i * RH
         if i == 1:
             d.line([int(12 * s), y, Wd - int(12 * s), y], fill=(255, 255, 255, 26), width=max(1, int(s)))
-        d.rounded_rectangle([int(12 * s), y + int(10 * s), int(19 * s), y + RH - int(10 * s)], radius=int(3 * s), fill=TEAM[t])
+        tc = team_rgb(setup, t)
+        dark = _lum(tc) < 0.03   # 검정 팀은 흰 테두리로 보이게
+        d.rounded_rectangle([int(12 * s), y + int(10 * s), int(19 * s), y + RH - int(10 * s)], radius=int(3 * s), fill=tc,
+                            outline=(255, 255, 255, 140) if dark else None)
         nf = _font("NotoSansKR.ttf", int(22 * s), 700)
         nm = names[t]
         while d.textlength(nm, font=nf) > 150 * s and len(nm) > 1:
@@ -75,13 +97,15 @@ def scoreboard(state: dict, setup: dict, scale: float, pop: float = 0.0) -> Imag
                       outline=ACCENT_INK, width=max(1, int(1.8 * s)))
             d.ellipse([cx - 3 * s, cy + 2 * s, cx + 3 * s, cy + 8 * s], fill=ACCENT_INK)
         bx = [Wd - int(86 * s), y + int(6 * s), Wd - int(12 * s), y + RH - int(6 * s)]
-        base = tuple(int(c * 0.85) for c in TEAM[t])
+        base = tuple(int(c * 0.85) for c in tc)
         hit = pop if state.get("changed") == t else 0.0
         fill = tuple(int(b + (a - b) * hit) for a, b in zip(ACCENT, base)) if hit else base
-        d.rounded_rectangle(bx, radius=int(10 * s), fill=fill)
+        d.rounded_rectangle(bx, radius=int(10 * s), fill=fill, outline=(255, 255, 255, 115) if dark else None,
+                            width=max(1, int(1.5 * s)))
+        ink = ACCENT_INK if hit > 0.5 or _lum(base) > 0.4 else (255, 255, 255)
         sf = _font("BarlowCondensed-ExtraBold.ttf", int(40 * s * (1 + 0.35 * hit)))
         d.text(((bx[0] + bx[2]) // 2, (bx[1] + bx[3]) // 2 + int(1 * s)), str(state["score"][t]), font=sf,
-               fill=ACCENT_INK if hit > 0.5 else (255, 255, 255), anchor="mm")
+               fill=ink, anchor="mm")
     return img
 
 
@@ -169,18 +193,20 @@ def ffmpeg_exe():
 
 
 def render_overlay(src: str, out: str, events: list, setup: dict, progress=None, stop=None,
-                   masker=None, scoreboard_on: bool = True, batch: int = 8):
-    """점수 합성 영상. masker가 있으면 프레임 묶음마다 masker.apply(frames, idx)로 마스킹(공개용)."""
+                   masker=None, scoreboard_on: bool = True, batch: int = 8, start_frame: int = 0):
+    """점수 합성 영상. masker가 있으면 프레임 묶음마다 masker.apply(frames, idx)로 마스킹(공개용).
+    start_frame: 이 프레임부터 저장 (공개용은 첫 서브 5초 전부터). 프레임 번호는 원본 기준 그대로"""
     cap = cv2.VideoCapture(src)
     fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
     W, H = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)), int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
     total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+    start_frame = max(0, min(int(start_frame or 0), max(total - 1, 0)))
     scale = W / 1600 * 1.0
     margin = int(24 * scale)
     keys, states = timeline_states(events, setup)
     cmd = [ffmpeg_exe(), "-y", "-loglevel", "error",
            "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}", "-r", f"{fps}", "-i", "-",
-           "-i", src, "-map", "0:v", "-map", "1:a?", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
+           *(["-ss", f"{start_frame / fps:.3f}"] if start_frame else []), "-i", src, "-map", "0:v", "-map", "1:a?", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
            "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k", "-shortest", "-movflags", "+faststart", out]
     proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE)
     cache = {}
@@ -217,6 +243,14 @@ def render_overlay(src: str, out: str, events: list, setup: dict, progress=None,
 
     try:
         f = 0
+        while f < start_frame:   # 앞부분 건너뛰기 (정확한 프레임에서 시작하려고 탐색 대신 하나씩 넘김)
+            if stop is not None and stop.is_set():
+                raise InterruptedError("취소됨")
+            if not cap.grab():
+                break
+            f += 1
+            if progress and f % 600 == 0:
+                progress(0.0, f"앞부분 건너뛰는 중 {f:,} / {start_frame:,} 프레임")
         done = False
         while not done:
             if stop is not None and stop.is_set():
@@ -239,7 +273,7 @@ def render_overlay(src: str, out: str, events: list, setup: dict, progress=None,
                     draw_title(img)
                 proc.stdin.write(img.tobytes())
             if progress and (f // batch) % 4 == 0:
-                progress(f / max(total, 1), f"{f:,} / {total:,} 프레임")
+                progress((f - start_frame) / max(total - start_frame, 1), f"{f - start_frame:,} / {total - start_frame:,} 프레임")
         proc.stdin.close()
         if proc.wait() != 0:
             raise RuntimeError("ffmpeg 실패: " + proc.stderr.read().decode(errors="ignore")[-800:])

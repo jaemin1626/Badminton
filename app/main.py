@@ -1096,6 +1096,8 @@ class BoardReq(BaseModel):
     tournament: str | None = None   # 대회명 (오른쪽 위 · 파일 이름)
     event: str | None = None        # 종목: 남복 · 여복 · 혼복 · 남단 · 여단
     division: str | None = None     # 급수/조 (예: D조)
+    colorA: str | None = None       # 팀 색 #rrggbb
+    colorB: str | None = None
 
 
 @app.patch("/api/videos/{vid}/board")
@@ -1107,6 +1109,12 @@ def patch_board(vid: str, body: BoardReq):
         v = getattr(body, k)
         if v is not None:
             upd[k] = str(v).strip()[:40]
+    for k in ("colorA", "colorB"):
+        v = getattr(body, k)
+        if v is not None:
+            if not re.fullmatch(r"#[0-9a-fA-F]{6}", v):
+                raise HTTPException(400, "잘못된 색이에요")
+            upd[k] = v.lower()
     if upd.get("ours", "A") not in ("A", "B") or upd.get("ours_row", "top") not in ("top", "bottom"):
         raise HTTPException(400, "잘못된 값이에요")
     res, cfg = read_json(d / "result.json"), read_json(d / "match.json")
@@ -1117,6 +1125,9 @@ def patch_board(vid: str, body: BoardReq):
         cfg.setdefault("match", {}).update(upd)
         write_json(d / "match.json", cfg)
     return res["setup"] if res else upd
+
+
+PUBLIC_LEAD_S = 5.0   # 공개용 영상은 첫 서브 몇 초 전부터
 
 
 class RenderReq(BaseModel):
@@ -1133,7 +1144,7 @@ def players(vid: str):
     cfg = read_json(d / "match.json")
     if cfg is None:
         raise HTTPException(404, "아직 설정이 없어요")
-    return [{k: p[k] for k in ("no", "team", "name")} | {"has_thumb": p["bbox"] is not None} for p in players_of(cfg)]
+    return [{k: p[k] for k in ("no", "team", "name", "player")} | {"has_thumb": p["bbox"] is not None} for p in players_of(cfg)]
 
 
 @app.get("/api/videos/{vid}/players/{no}/thumb")
@@ -1188,12 +1199,19 @@ def render(vid: str, req: RenderReq | None = None):
             masker = HeadMasker(det, cfg if tracks is not None else None, mres, tracks, req.exclude if tracks is not None else [],
                                 meta.get("fps") or 30.0)
         tmp = d / f"{name}.tmp.mp4"
+        start_f = 0
+        if req.mask:   # 공개용: 첫 서브 PUBLIC_LEAD_S 초 전부터 저장 (경기 전 준비 장면은 뺀다)
+            fps = float(res.get("fps") or meta.get("fps") or 30.0)
+            ts = [float(e["t"]) for e in res["events"] if not e.get("removed") and e.get("server") is not None and e.get("t") is not None]
+            if ts:
+                start_f = int(max(0.0, min(ts) - PUBLIC_LEAD_S) * fps)
         render_overlay(str(source_path(d)), str(tmp), res["events"], res["setup"],
-                       lambda p, m: job.stage(0, p, m), stop=job.stop, masker=masker, scoreboard_on=req.scoreboard)
+                       lambda p, m: job.stage(0, p, m), stop=job.stop, masker=masker, scoreboard_on=req.scoreboard,
+                       start_frame=start_f)
         tmp.replace(d / name)
         if masker is not None:
             m2 = read_json(d / "meta.json", {})
-            m2["public"] = {"exclude": req.exclude, "scoreboard": req.scoreboard, "masked_heads": masker.count,
+            m2["public"] = {"exclude": req.exclude, "scoreboard": req.scoreboard, "masked_heads": masker.count, "start_t": round(start_f / fps, 2) if start_f else 0,
                             "updated": time.time()}
             write_json(d / "meta.json", m2)
         job.finish_stage(0, f"머리 {masker.count:,}개 가림" if masker else "")

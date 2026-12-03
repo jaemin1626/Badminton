@@ -37,8 +37,8 @@ const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-// 게임 규칙 버튼 값: 늘 단판. 21 · 25 · 자유(0 = 점수 제한 없음)
-const ruleKey = f => +f.target > 0 ? String(+f.target) : "0";
+// 게임 규칙 버튼 값: 늘 단판. 21 · 25 · 직접 입력(5~50점, 듀스·코트 교대는 서버 rules_for 기본값)
+const ruleKey = f => [21, 25].includes(+f.target) ? String(+f.target) : "custom";   // 그 밖의 점수 = 직접 입력
 const SW_PAD = 1.5;   // s, '교대 후 첫 서브 시각'을 받아 이만큼 앞을 교대 시각으로 저장
 let commitTimes = () => true;
 const parseMSS = str => { const q = String(str || "").trim().split(":").map(Number); return q.length && q.every(x => !isNaN(x)) && String(str).trim() ? q.reduce((a, b) => a * 60 + b, 0) : null; };
@@ -331,8 +331,10 @@ function renderStepper() {
   $$(".step", s).forEach(d => d.onclick = () => { const i = +d.dataset.i; if (i > mx) { toast(i >= 6 ? "분석이 끝나면 결과를 볼 수 있어요" : "앞 단계를 먼저 마쳐 주세요"); return; } go(i); });
 }
 function go(step) {
+  if (step === 4 && S.detFrame >= 0) S.frame = S.detFrame;   // 경기 설정 화면도 선수를 고른 장면으로 (박스가 맞게)
   if (step === 7 && S.step !== 7) { S.move = null; S.hl = null; }   // 점수를 고쳤을 수 있으니 움직임·하이라이트 후보는 다시   // 점수를 고쳤을 수 있으니 움직임(랠리 득점 팀)은 다시 받기
   S.step = step; setHash(); saveLocal();
+  if (S.vid) applyTeamColors(colorSetup());
   if (S.vid) api(`/api/videos/${S.vid}/meta`, { method: "PATCH", json: { step } }).catch(() => { });
   render();
 }
@@ -464,6 +466,7 @@ async function openVideo(id, step) {
       S.pnames = {};
       [["A", "1"], ["B", "2"]].forEach(([t, k]) => (c.teams[k].bboxes || []).forEach((b, i) => { add(b, t, { court: c.teams[k].court_pos?.[i], side: c.teams[k].side, in_play: true }); const n = c.teams[k].players?.[i]; if (n) S.pnames["s" + S.people.length] = n; }));
       (c.officials || []).forEach(o => add(o.bbox, "R", { court: o.court_pos, in_play: false }));
+      if (c.ref_frame != null) S.detFrame = c.ref_frame;   // 저장된 박스는 설정 프레임 기준 (경기 설정 화면에 선수를 그리려면 필요)
     }
     if (locCourt) {
       S.frame = loc.frame ?? S.frame; S.corners = loc.corners || S.corners;
@@ -472,6 +475,7 @@ async function openVideo(id, step) {
     }
     refit(true);
     if (meta.has_result) { try { S.result = await api(`/api/videos/${id}/result`); } catch { } }
+    applyTeamColors(colorSetup());
     const aj = meta.active_jobs?.analyze; if (aj && ["queued", "running"].includes(aj.state)) S.job = aj;
     const rj = meta.active_jobs?.render; if (rj && ["queued", "running"].includes(rj.state)) S.renderJob = rj;
     const pj = meta.active_jobs?.public; S.publicJob = pj && ["queued", "running"].includes(pj.state) ? pj : null;
@@ -487,7 +491,7 @@ async function openVideo(id, step) {
     }
     if (typeof step === "string") step = +step;
     go(Math.min(step ?? (S.job ? 5 : S.result ? 7 : (meta.step || 1)), S.job ? 5 : maxStep()) || 1);   // 분석 결과가 있으면 결과 페이지부터
-  } catch (e) { toast(e.message, true); S.vid = null; S.meta = null; setVideoChip(); go(0); }
+  } catch (e) { toast(e.message, true); S.vid = null; S.meta = null; applyTeamColors(null); setVideoChip(); go(0); }
 }
 
 /* =========================================================
@@ -602,15 +606,16 @@ function drawOverlay() {
   const u = U();
   const stat = el("g", { id: "overlayStatic" }, g);
   if (S.step === 2) { drawCourtStep(g, stat, u); return; }
-  if (S.step === 3) {
+  if (S.step === 3 || S.step === 4) {   // 경기 설정도 선수 선택 화면 그대로 (코트 선 · 네트)
     const ok = convex(S.corners);
     if (ok) {
       const H = homography(COURT, S.corners);
-      for (const [a, b] of courtLines()) { const [p, q] = [map(H, a), map(H, b)]; el("line", { x1: p[0], y1: p[1], x2: q[0], y2: q[1], class: "preview-line", "stroke-width": (S.step === 3 ? 1.4 : 2.2) * u, opacity: S.step === 3 ? .45 : .95 }, stat); }
+      for (const [a, b] of courtLines()) { const [p, q] = [map(H, a), map(H, b)]; el("line", { x1: p[0], y1: p[1], x2: q[0], y2: q[1], class: "preview-line", "stroke-width": 1.4 * u, opacity: .45 }, stat); }
       const n1 = map(H, [0, NET]), n2 = map(H, [W_M, NET]); el("line", { x1: n1[0], y1: n1[1], x2: n2[0], y2: n2[1], class: "net-line", "stroke-width": 3 * u }, stat);
     }
   }
   if (S.step === 3) drawPeople(g);
+  if (S.step === 4 && S.detFrame >= 0 && S.frame === S.detFrame) drawPeople(g, true);   // 선수 선택 때 그 화면 그대로 (모든 사람 · 색 · 이름표 · 자세), 누를 수만 없게
   if (S.step === 4 && S.fmt.scoreboard) {
     drawScoreboard(g, { score: { A: S.fmt.scoreA, B: S.fmt.scoreB }, server: S.fmt.first, game: S.fmt.game }, setupNow(), u);
   }
@@ -651,25 +656,76 @@ function drawCourtStep(g, stat, u) {
   });
   $("#stage")?.classList.toggle("picking", !!S.pick);
 }
-function drawPeople(g) {
+// 같은 팀 두 선수를 색으로 구분 (선수A = 진한 색 · 선수B = 밝은 색). 순서 = 고른 순서 = 이름 칸 순서
+const PLAYER_COLORS = { A: ["#1f5eff", "#36c5ff"], B: ["#e5302a", "#ff8f3a"] };
+/* 팀 색: 고른 색은 setup.colorA / colorB (#rrggbb). 안 고르면 기본 파랑/빨강(테마 색) */
+const TEAM_PALETTE = [["#2f6ff2", "파랑"], ["#f2553f", "빨강"], ["#1f9d5c", "초록"], ["#ff8a1f", "주황"], ["#8b5cf6", "보라"],
+  ["#f5c400", "노랑"], ["#ff5fa2", "분홍"], ["#22b8cf", "하늘"], ["#2a2d31", "검정"], ["#f4f4f4", "흰색"]];
+const DEF_TEAM = { A: "#2f6ff2", B: "#f2553f" };
+const okHex = c => /^#[0-9a-f]{6}$/i.test(c || "");
+const hexRgb = c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16));
+const rgbHex = a => "#" + a.map(v => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, "0")).join("");
+const mixHex = (c, d, w) => { const a = hexRgb(c), b = hexRgb(d); return rgbHex(a.map((v, i) => v + (b[i] - v) * w)); };
+const lumHex = c => { const [r, g, b] = hexRgb(c).map(v => { v /= 255; return v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }); return .2126 * r + .7152 * g + .0722 * b; };
+const inkOn = c => lumHex(c) > .4 ? "#141a16" : "#fff";   // 밝은 색(노랑·흰색) 위 글자는 검게
+const colorSetup = () => (S.step >= 5 && S.result?.setup) || S.fmt;   // 설정 단계는 지금 고르는 값, 결과부터는 결과의 값
+function teamHex(t, st) { const c = (st || colorSetup())?.["color" + t]; return okHex(c) ? c.toLowerCase() : DEF_TEAM[t]; }
+const customTeam = (t, st) => teamHex(t, st) !== DEF_TEAM[t];
+function applyTeamColors(st) {   // 화면 전체(--teamA/B)에 반영. 글자용(--teamAtx)은 밝은 색이면 어둡게
+  const r = document.documentElement.style;
+  ["A", "B"].forEach(t => {
+    if (!st || !customTeam(t, st)) { ["", "tx", "ink"].forEach(k => r.removeProperty("--team" + t + k)); return; }
+    const c = teamHex(t, st); r.setProperty("--team" + t, c); r.setProperty("--team" + t + "ink", inkOn(c));
+    r.setProperty("--team" + t + "tx", lumHex(c) > .4 ? mixHex(c, "#000000", .45) : lumHex(c) < .03 ? "#8a9096" : c);
+  });
+}
+function playerColors(t) {   // [선수A, 선수B]
+  if (!customTeam(t)) return PLAYER_COLORS[t];
+  const c = teamHex(t); return [c, lumHex(c) > .45 ? mixHex(c, "#000000", .38) : mixHex(c, "#ffffff", .45)];
+}
+function colorPick(t, st) {   // 팀 색 고르기 (동그라미 10개)
+  const cur = teamHex(t, st), other = teamHex(t === "A" ? "B" : "A", st);
+  return `<div class="cpick" data-t="${t}" role="radiogroup" aria-label="${t}팀 색">${TEAM_PALETTE.map(([c, n]) =>
+    `<button data-c="${c}" class="${c === cur ? "on" : ""} ${c === other ? "taken" : ""}" style="--c:${c}" role="radio" aria-checked="${c === cur}" title="${n}" aria-label="${n}"></button>`).join("")}</div>`;
+}
+function bindColorPick(root, st, save) {   // save({colorA|colorB}) — 상대 팀과 같은 색은 막음
+  $$(".cpick button", root).forEach(b => b.onclick = () => {
+    const t = b.closest(".cpick").dataset.t, c = b.dataset.c;
+    if (c === teamHex(t === "A" ? "B" : "A", st)) { toast("상대 팀과 다른 색을 골라 주세요", true); return; }
+    save({ ["color" + t]: c });
+  });
+}
+function playerSlot(id) {   // → { t, j, color, label } (팀 선수가 아니면 null)
+  const t = S.assign[id]; if (t !== "A" && t !== "B") return null;
+  const j = Object.keys(S.assign).filter(k => S.assign[k] === t).indexOf(String(id));
+  const nmDefault = `${t}팀-선수${"AB"[j] || j + 1}`;
+  const pc = playerColors(t);
+  return { t, j, color: pc[j] || pc[0], label: S.pnames?.[id] || nmDefault, def: nmDefault };
+}
+function drawPeople(g, view = false) {   // view: 경기 설정 단계 — 지정한 선수·심판만, 누를 수 없게
   const u = U();
   S.people.forEach(p => {
-    const [x1, y1, x2, y2] = p.box; const t = S.assign[p.id];
-    const b = el("g", { class: "pbox" + (t ? " " + t : "") + (p.in_play === false ? " out" : ""), tabindex: 0, role: "button", "aria-label": `선수 #${p.id}` }, g);
-    el("rect", { x: x1, y: y1, width: x2 - x1, height: y2 - y1, rx: 8 * u, class: "frame", "stroke-width": (t ? 4 : 2) * u }, b);
+    const [x1, y1, x2, y2] = p.box; const t = S.assign[p.id], ps = playerSlot(p.id);
+    const b = el("g", { class: "pbox" + (t ? " " + t : "") + (p.in_play === false ? " out" : ""), tabindex: 0, role: "button", "aria-label": ps ? ps.label : t === "R" ? "심판" : "사람" }, g);
+    const fr = el("rect", { x: x1, y: y1, width: x2 - x1, height: y2 - y1, rx: 8 * u, class: "frame", "stroke-width": (t ? 4 : 2) * u }, b);
+    if (ps) { fr.style.stroke = ps.color; fr.style.fill = ps.color + "33"; }
     if (S.showPose && p.kps) {
-      const col = t ? `var(--team${t})` : "var(--accent)";
+      const col = ps ? ps.color : t ? `var(--team${t})` : "var(--accent)";
       for (const [a, c] of SKELETON) {
         const A = p.kps[a], C = p.kps[c]; if (A[2] < .3 || C[2] < .3) continue;
         el("line", { x1: A[0], y1: A[1], x2: C[0], y2: C[1], class: "pose-bone", stroke: col, "stroke-width": 2.5 * u }, b);
       }
       p.kps.forEach((k, i) => { if (k[2] >= .3 && i >= 5) el("circle", { cx: k[0], cy: k[1], r: 3 * u, fill: "#fff" }, b); });
     }
-    const label = t === "R" ? `심판 · #${p.id}` : t ? `${S.teams[t].name} · #${p.id}` : `#${p.id}${p.in_play === false ? " 코트 밖" : ""}`;
-    const fs = 15 * u, tw = (label.length * 8.6 + 18) * u;
-    const tg = el("g", { class: "tag", transform: `translate(${x1},${Math.max(0, y1 - 28 * u)})` }, b);
-    el("rect", { width: tw, height: 24 * u, rx: 7 * u, fill: t ? `var(--team${t})` : "#000000aa" }, tg);
-    const tx = el("text", { x: 9 * u, y: 12 * u, "font-size": fs }, tg); tx.textContent = label;
+    // 이름표는 지정한 사람만 (번호 #id 는 안 보임 — 사람이 많으면 겹쳐서 못 읽음)
+    const label = ps ? ps.label : t === "R" ? "심판" : "";
+    if (label) {
+      const fs = 15 * u, tw = ([...label].reduce((a, ch) => a + (/[가-힣]/.test(ch) ? 16 : 9.6), 0) + 20) * u;
+      const tg = el("g", { class: "tag", transform: `translate(${x1},${Math.max(0, y1 - 28 * u)})` }, b);
+      el("rect", { width: tw, height: 24 * u, rx: 7 * u, fill: ps ? ps.color : `var(--team${t})` }, tg);
+      const tx = el("text", { x: 9 * u, y: 12 * u, "font-size": fs }, tg); tx.textContent = label; if (ps) tx.style.fill = inkOn(ps.color);
+    }
+    if (view) { b.style.pointerEvents = "none"; return; }
     b.addEventListener("click", () => togglePlayer(p));
     b.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); togglePlayer(p); } });
   });
@@ -715,7 +771,8 @@ function drawScoreboard(g, state, setup, u, popTeam = null) {
   rows.forEach((r, i) => {
     const y = 30 + i * RH; const row = el("g", { transform: `translate(0,${y})` }, sb);
     if (i === 1) el("line", { x1: 12, y1: 0, x2: Wd - 12, y2: 0, stroke: "rgba(255,255,255,.10)" }, row);
-    el("rect", { x: 12, y: 10, width: 7, height: RH - 20, rx: 3, fill: `var(--team${r.t})` }, row);
+    const tc = teamHex(r.t, setup), dark = lumHex(tc) < .03;   // 검정 팀은 테두리로 보이게
+    el("rect", { x: 12, y: 10, width: 7, height: RH - 20, rx: 3, fill: `var(--team${r.t})`, ...(dark ? { stroke: "rgba(255,255,255,.55)", "stroke-width": 1.2 } : {}) }, row);
     let nm = names[r.t] || ("팀 " + r.t); if (nm.length > 7) nm = nm.slice(0, 6) + "…";
     const nmEl = el("text", { x: 32, y: RH / 2, class: "sb-name" }, row); nmEl.textContent = nm;
     const tw = Math.min(nm.length * 24 + 42, 200);
@@ -728,9 +785,10 @@ function drawScoreboard(g, state, setup, u, popTeam = null) {
       el("path", { d: "M-4,4 L-6,-6 L6,-6 L4,4 Z", fill: "none", stroke: "var(--accent-ink)", "stroke-width": 1.8, "stroke-linejoin": "round" }, sv);
       el("circle", { cy: 5, r: 3, fill: "var(--accent-ink)" }, sv);
     }
-    const box = el("rect", { x: Wd - 86, y: 6, width: 74, height: RH - 12, rx: 10, fill: `color-mix(in srgb,var(--team${r.t}) 85%,#000)`, class: popTeam === r.t ? "sb-flash" : "" }, row);
+    const box = el("rect", { x: Wd - 86, y: 6, width: 74, height: RH - 12, rx: 10, fill: `color-mix(in srgb,var(--team${r.t}) 85%,#000)`, class: popTeam === r.t ? "sb-flash" : "", ...(dark ? { stroke: "rgba(255,255,255,.45)", "stroke-width": 1.5 } : {}) }, row);
     const scg = el("g", { transform: `translate(${Wd - 49},${RH / 2})` }, row);
     const sc = el("text", { x: 0, y: 1, class: "sb-score" + (popTeam === r.t ? " sb-pop" : "") }, scg); sc.textContent = state.score[r.t];
+    if (inkOn(mixHex(tc, "#000000", .15)) !== "#fff" && popTeam !== r.t) sc.style.fill = "#141a16";
   });
 }
 
@@ -930,15 +988,16 @@ function renderPanel0() {
     const nR = Object.values(S.assign).filter(t => t === "R").length;
     const mem = t => {
       const ids = Object.keys(S.assign).filter(k => S.assign[k] === t);
-      let h = ids.map((i, j) => `<label class="member-row"><span class="member ${t}">선수 #${i}</span><input class="pname" data-pid="${i}" value="${esc(S.pnames?.[i] || "")}" placeholder="${t}팀-선수${"AB"[j] || j + 1}" maxlength="16" aria-label="${t}팀 선수 #${i} 이름"></label>`).join("");
+      let h = ids.map((i, j) => { const ps = playerSlot(i);
+        return `<label class="member-row"><span class="member ${t}" style="background:${ps.color}">선수${"AB"[j] || j + 1}</span><input class="pname" data-pid="${i}" value="${esc(S.pnames?.[i] || "")}" placeholder="${ps.def}" maxlength="16" style="border-left:4px solid ${ps.color}" aria-label="${ps.def} 이름"></label>`; }).join("");
       for (let i = ids.length; i < c.max; i++) h += `<span class="member empty">빈 자리</span>`; return h;
     };
     P.innerHTML = `<h2>선수 선택</h2><p class="desc">팀을 고른 뒤 영상에서 선수 박스를 클릭하세요. 다시 클릭하면 해제돼요. 점선 박스는 코트 밖 사람(심판·관중)이에요.</p>
       <button class="cta ${c.okCount && c.okSide ? "ghost " : ""}guide-btn" id="autoBtn" ${S.detecting ? "disabled" : ""}>${S.detecting ? "선수 찾는 중…" : "자동으로 1차 선수 지정"}</button>
       ${S.autoAssigned ? `<p class="desc auto-note ${S.autoAssigned}">${S.autoAssigned === "ok" ? "✓ 자동으로 지정했어요 (위쪽 = 팀 A, 아래쪽 = 팀 B). 틀린 선수만 팀 탭을 고르고 클릭해 고치세요" : "일부만 자동으로 지정했어요. 빈 자리는 팀 탭을 고르고 선수를 클릭하세요"}</p>` : ""}
       <div class="team-tabs">
-        <button class="team-tab A ${S.activeTeam === "A" ? "on" : ""}" data-t="A"><div class="t" style="color:var(--teamA)">Team A</div><div class="c">${c.cA}/${c.max}명</div></button>
-        <button class="team-tab B ${S.activeTeam === "B" ? "on" : ""}" data-t="B"><div class="t" style="color:var(--teamB)">Team B</div><div class="c">${c.cB}/${c.max}명</div></button>
+        <button class="team-tab A ${S.activeTeam === "A" ? "on" : ""}" data-t="A"><div class="t" style="color:var(--teamAtx,var(--teamA))">Team A</div><div class="c">${c.cA}/${c.max}명</div></button>
+        <button class="team-tab B ${S.activeTeam === "B" ? "on" : ""}" data-t="B"><div class="t" style="color:var(--teamBtx,var(--teamB))">Team B</div><div class="c">${c.cB}/${c.max}명</div></button>
         <button class="team-tab R ${S.activeTeam === "R" ? "on" : ""}" data-t="R" title="코트 옆 심판·선심. 지정하면 추적이 선수로 잡지 않아요"><div class="t" style="color:var(--teamR)">심판</div><div class="c">${nR}명</div></button>
       </div>
       <div class="team-card A"><input value="${esc(S.teams.A.name)}" data-n="A" maxlength="12" aria-label="팀 A 이름"><div class="members">${mem("A")}</div></div>
@@ -953,7 +1012,7 @@ function renderPanel0() {
       </ul>
       <button class="cta" id="next" ${c.okCount && c.okSide ? "" : "disabled"}>다음 · 경기 설정</button>`;
     $$(".team-tab", P).forEach(b => b.onclick = () => { S.activeTeam = b.dataset.t; renderPanel(); });
-    $$("input.pname", P).forEach(i => i.oninput = () => { S.pnames = S.pnames || {}; S.pnames[i.dataset.pid] = i.value.trim(); saveLocal(); });
+    $$("input.pname", P).forEach(i => i.oninput = () => { S.pnames = S.pnames || {}; S.pnames[i.dataset.pid] = i.value.trim(); saveLocal(); drawOverlay(); });
     $$("input[data-n]", P).forEach(i => i.oninput = () => { S.teams[i.dataset.n].name = i.value.trim() || ("팀 " + i.dataset.n); drawOverlay(); saveLocal(); chip.innerHTML = `<span class="dot" style="background:var(--team${S.activeTeam})"></span>${esc(S.activeTeam === "R" ? "심판" : S.teams[S.activeTeam].name)} 선택 중`; });
     $("#autoBtn").onclick = () => autoAssign(false);
     $("#redetBtn").onclick = runDetect;
@@ -963,21 +1022,25 @@ function renderPanel0() {
   else if (S.step === 4) {
     chip.innerHTML = '<span class="dot" style="background:var(--court)"></span>경기 설정';
     const f = S.fmt, T = S.teams;
-    const sb = (t, k) => `<div class="box"><span class="nm" style="color:var(--team${t})">${esc(T[t].name)}</span><b>${f[k]}</b>
+    f.game = 1;   // 경기는 늘 단판 (시작 게임 고르기는 뺌)
+    const sb = (t, k) => `<div class="box"><span class="nm" style="color:var(--team${t}tx,var(--team${t}))">${esc(T[t].name)}</span><b>${f[k]}</b>
       <span class="pm"><button data-k="${k}" data-d="1" aria-label="${esc(T[t].name)} 점수 올리기">+</button><button data-k="${k}" data-d="-1" aria-label="${esc(T[t].name)} 점수 내리기">−</button></span></div>`;
     const seg = (g, opts) => `<div class="seg" data-g="${g}">${opts.map(([v, l]) => `<button data-v="${v}" class="${String(f[g]) === String(v) ? "on" : ""}">${esc(l)}</button>`).join("")}</div>`;
-    P.innerHTML = `<h2>경기 설정</h2><p class="desc">경기 중간부터 찍은 영상이면 시작 점수와 게임을 맞춰 주세요. 첫 서브 팀은 영상의 첫 서브 기준이에요.</p>
+    P.innerHTML = `<h2>경기 설정</h2><p class="desc">첫 서브 팀은 영상의 첫 서브 기준이에요. 경기 중간부터 찍은 영상이면 아래에서 시작 점수를 맞춰 주세요.</p>
+      <div class="field"><label>우리 팀</label>${seg("ours", [["A", T.A.name], ["B", T.B.name]])}</div>
+      <div class="field"><label>팀 색 <small class="opt">유니폼 색에 맞추면 보기 좋아요</small></label>
+        ${["A", "B"].map(t => `<div class="cpick-row"><span class="nm" style="color:var(--team${t}tx,var(--team${t}))">${esc(T[t].name)}</span>${colorPick(t, f)}</div>`).join("")}</div>
       <div class="field"><label>첫 서브 팀</label>${seg("first", [["A", T.A.name], ["B", T.B.name]])}</div>
+      <div class="field"><label>스코어보드에서 우리 팀 줄</label>${seg("ours_row", [["top", "윗줄"], ["bottom", "아랫줄"]])}</div>
+      <div class="field"><label>게임 규칙</label><div class="seg" id="ruleSeg">${[["21", "21점"], ["25", "25점"], ["custom", "직접 입력"]].map(([v, l]) => `<button data-v="${v}" class="${ruleKey(f) === v ? "on" : ""}">${l}</button>`).join("")}</div>
+        ${ruleKey(f) === "custom" ? `<div class="rule-in"><input type="number" id="ruleN" min="5" max="50" value="${+f.target > 0 ? +f.target : ""}" placeholder="예: 15" aria-label="경기 점수"><span>점 경기</span>
+          <small>${+f.target > 0 ? `${+f.target}점 먼저 · ${+f.target - 1}:${+f.target - 1} 부터 2점 차 · 최대 ${+f.target + 9}점 · ${Math.ceil(+f.target / 2)}점에 코트 교대` : "5~50 사이로 넣어 주세요"}</small></div>` : ""}</div>
       ${titleFields(f)}
       <div class="field"><label>최종 점수 <small class="opt">알면 넣으세요 · 분석이 이 점수에 맞춰요</small></label>
-        <div class="fin-row big"><span class="nm" style="color:var(--teamA)">${esc(T.A.name)}</span><input type="number" id="fA" min="0" max="40" value="${f.final?.A ?? ""}" placeholder="-" aria-label="${esc(T.A.name)} 최종 점수">
-          <span>:</span><input type="number" id="fB" min="0" max="40" value="${f.final?.B ?? ""}" placeholder="-" aria-label="${esc(T.B.name)} 최종 점수"><span class="nm" style="color:var(--teamB)">${esc(T.B.name)}</span></div></div>
+        <div class="fin-row big"><span class="nm" style="color:var(--teamAtx,var(--teamA))">${esc(T.A.name)}</span><input type="number" id="fA" min="0" max="40" value="${f.final?.A ?? ""}" placeholder="-" aria-label="${esc(T.A.name)} 최종 점수">
+          <span>:</span><input type="number" id="fB" min="0" max="40" value="${f.final?.B ?? ""}" placeholder="-" aria-label="${esc(T.B.name)} 최종 점수"><span class="nm" style="color:var(--teamBtx,var(--teamB))">${esc(T.B.name)}</span></div></div>
       <details class="field more"${f.scoreA || f.scoreB ? " open" : ""}><summary>경기 중간부터 찍은 영상이면 · 시작 점수</summary>
         <div class="score-in">${sb("A", "scoreA")}<span class="vs">VS</span>${sb("B", "scoreB")}</div></details>
-      <div class="field"><label>시작 게임</label>${seg("game", [[1, "1게임"], [2, "2게임"], [3, "3게임"]])}</div>
-      <div class="field"><label>우리 팀</label>${seg("ours", [["A", T.A.name], ["B", T.B.name]])}</div>
-      <div class="field"><label>스코어보드에서 우리 팀 줄</label>${seg("ours_row", [["top", "윗줄"], ["bottom", "아랫줄"]])}</div>
-      <div class="field"><label>게임 규칙</label><div class="seg" id="ruleSeg">${[["21", "21점"], ["25", "25점"], ["0", "자유"]].map(([v, l]) => `<button data-v="${v}" class="${ruleKey(f) === v ? "on" : ""}">${l}</button>`).join("")}</div></div>
       <div class="field tfield"><label>첫 서브 시각 <small class="opt">알면 · 그 전 장면은 경기 전 준비로 봐요</small></label>
         <div class="t-row"><input class="t-in" id="stIn0" value="${f.start_t != null ? fmtTime(f.start_t) : ""}" placeholder="예: 0:14" aria-label="첫 서브 시각 (분:초)"><button class="icon-btn t-ok" id="stOk0">확인</button></div>
         <p class="t-msg" id="stMsg0"></p></div>
@@ -989,14 +1052,20 @@ function renderPanel0() {
     $$(".seg", P).forEach(s => $$("button", s).forEach(b => b.onclick = () => {
       const g = s.dataset.g; f[g] = ["game", "target"].includes(g) ? +b.dataset.v : b.dataset.v; renderPanel(); drawOverlay(); saveLocal();
     }));
+    bindColorPick(P, f, upd => { Object.assign(f, upd); applyTeamColors(f); renderPanel(); drawOverlay(); saveLocal(); });
     $$(".pm button", P).forEach(b => b.onclick = () => {
       f[b.dataset.k] = clamp(f[b.dataset.k] + +b.dataset.d, 0, 29); renderPanel();
       const g = $("#overlay"); g.innerHTML = ""; drawScoreboard(g, { score: { A: f.scoreA, B: f.scoreB }, server: f.first, game: f.game }, setupNow(), U(), b.dataset.k.slice(-1)); saveLocal();
     });
     $$("#ruleSeg button").forEach(b => b.onclick = () => {
       const v = b.dataset.v;
-      f.target = +v; f.games_to_win = 1;
+      f.target = v === "custom" ? ([21, 25].includes(+f.target) ? 15 : (+f.target || 15)) : +v; f.games_to_win = 1;
       renderPanel(); drawOverlay(); saveLocal();
+    });
+    $("#ruleN")?.addEventListener("change", e => {
+      const n = Math.round(+e.target.value);
+      if (!(n >= 5 && n <= 50)) { toast("5~50점 사이로 넣어 주세요", true); e.target.value = f.target || ""; return; }
+      f.target = n; f.games_to_win = 1; renderPanel(); drawOverlay(); saveLocal();
     });
     $("#boardSw").onclick = () => { f.scoreboard = !f.scoreboard; renderPanel(); drawOverlay(); saveLocal(); };
     bindTitleFields(f, (upd, quiet) => { Object.assign(f, upd); saveLocal(); if (!quiet) renderPanel(); drawOverlay(); });
@@ -1037,6 +1106,7 @@ function renderPanel0() {
 }
 
 async function startAnalyze() {
+  if (!(+S.fmt.target >= 5 && +S.fmt.target <= 50)) { toast("게임 규칙의 경기 점수를 넣어 주세요 (5~50)", true); return; }
   const btn = $("#next"); btn.disabled = true; btn.textContent = "설정 저장 중";
   try {
     const box = id => S.people.find(p => String(p.id) === String(id))?.box;
@@ -1143,8 +1213,7 @@ function renderResult(v) {
   const m = S.meta;
   v.innerHTML = `<main>
     <section class="card stage-wrap">
-      <div class="stage-top">${S.step === 6 ? `<button class="icon-btn sm" id="backRes">← 결과로</button>` : ""}<span class="chip"><span class="dot" style="background:var(--ok)"></span>${S.step === 7 ? "결과" : "점수 수정"}</span><span class="chip" id="hintChip">${HINTS[S.step]}</span>
-        <span class="spacer"></span><div class="seg" id="srcSeg" style="padding:3px"><button data-k="auto" class="on" title="원본 영상 위에 점수를 실시간으로 표시">실시간 점수</button><button data-k="overlay" ${S.meta.has_overlay ? "title='스코어보드를 합성한 영상'" : "disabled title='점수 영상을 먼저 만들어 주세요'"}>합성 영상</button><button data-k="public" ${S.meta.has_public ? "title='얼굴 모자이크 처리한 공개용 영상'" : "disabled title='공개용 영상을 먼저 만들어 주세요'"}>공개용</button></div></div>
+      <div class="stage-top">${S.step === 6 ? `<button class="icon-btn sm" id="backRes">← 결과로</button>` : ""}<span class="chip"><span class="dot" style="background:var(--ok)"></span>${S.step === 7 ? "결과" : "점수 수정"}</span><span class="chip" id="hintChip">${HINTS[S.step]}</span></div>
       <div class="player-wrap" style="aspect-ratio:${m.width}/${m.height}">
         <video id="vid" src="/api/videos/${S.vid}/stream?kind=auto" controls playsinline preload="metadata"></video>
         <svg class="ov" id="ov" viewBox="0 0 ${m.width} ${m.height}"></svg>
@@ -1162,11 +1231,6 @@ function renderResult(v) {
     </aside>
   </main>`;
   video = $("#vid");
-  $$("#srcSeg button").forEach(b => b.onclick = () => {
-    if (b.disabled) return;
-    const t = video.currentTime; $$("#srcSeg button").forEach(x => x.classList.toggle("on", x === b));
-    video.src = `/api/videos/${S.vid}/stream?kind=${b.dataset.k}`; video.currentTime = t; $("#ov").classList.toggle("hidden", b.dataset.k !== "auto");
-  });
   video.addEventListener("error", () => { if (!S.meta.has_preview) toast("브라우저가 이 영상 형식을 재생하지 못해요. 잠시 후 변환된 영상으로 다시 열어 주세요", true); });
   $("#backRes")?.addEventListener("click", () => { S.review = null; go(7); });
   lastStateKey = "";   // 새로 그린 영상 위에 스코어보드를 다시 그리게
@@ -1400,7 +1464,7 @@ function renderHighlights() {
       <ul class="hl-list">${S.hl.map(c => `<li class="${c.on ? "on" : ""}" data-i="${c.i}">
           <label><input type="checkbox" ${c.on ? "checked" : ""}><span class="tm">${fmtTime(c.t0)}</span></label>
           <span class="why">${c.why.map(w => `<em>${esc(w)}</em>`).join("")}</span>
-          <span class="sc"><span style="color:var(--teamA)">${c.score.A}</span>:<span style="color:var(--teamB)">${c.score.B}</span></span>
+          <span class="sc"><span style="color:var(--teamAtx,var(--teamA))">${c.score.A}</span>:<span style="color:var(--teamBtx,var(--teamB))">${c.score.B}</span></span>
           <span class="ln">${(c.t1 - c.t0).toFixed(0)}초</span>
           <button class="icon-btn sm" data-play>▶ 보기</button></li>`).join("") || `<li class="empty-state">고를 만한 장면이 없어요</li>`}</ul>
       <div class="hl-make"><span><b>${on.length}개</b> · 약 ${fmtTime(tot)}</span>
@@ -1626,8 +1690,8 @@ function renderRPanel() {
     <p class="desc" style="margin-bottom:10px">서브 ${all.filter(e => !e.removed).length}개${flagged ? ` · <b style="color:var(--warn)">확인 필요 ${flagged}개</b>` : ""}. 서브를 누르면 고칠 수 있어요. 하나를 고치면 뒤쪽 점수가 다시 계산돼요.</p>
     <div class="fin-fit">
       <label>실제 최종 점수 <small>알면 넣으세요. 그 점수에 맞게 서브를 다시 맞춰요</small></label>
-      <div class="fin-row"><span class="nm" style="color:var(--teamA)">${nm("A")}</span><input type="number" id="finA" min="0" max="40" value="${st.final?.A ?? ""}" aria-label="${nm("A")} 최종 점수">
-        <span>:</span><input type="number" id="finB" min="0" max="40" value="${st.final?.B ?? ""}" aria-label="${nm("B")} 최종 점수"><span class="nm" style="color:var(--teamB)">${nm("B")}</span>
+      <div class="fin-row"><span class="nm" style="color:var(--teamAtx,var(--teamA))">${nm("A")}</span><input type="number" id="finA" min="0" max="40" value="${st.final?.A ?? ""}" aria-label="${nm("A")} 최종 점수">
+        <span>:</span><input type="number" id="finB" min="0" max="40" value="${st.final?.B ?? ""}" aria-label="${nm("B")} 최종 점수"><span class="nm" style="color:var(--teamBtx,var(--teamB))">${nm("B")}</span>
         <button class="icon-btn sm" id="finFit">맞추기</button>${st.final ? `<button class="icon-btn sm" id="finClear">해제</button>` : ""}</div>
       ${sm.unfrozen && !sm.final_failed ? `<p class="desc warn-t">최종 점수에 맞추려고, 직접 고치지 않은 줄을 다시 골랐어요. 고치지 않은 줄의 득점 팀이나 쓴 서브가 바뀌었을 수 있으니 확인해 주세요</p>` : ""}
       ${st.final && sm.final_failed ? `<p class="desc warn-t">넣은 최종 점수에 맞는 흐름을 못 찾았어요 (서브가 너무 적거나 점수가 다른 경기 것). 최종 점수 없이 계산한 결과예요</p>` : ""}
@@ -1647,6 +1711,7 @@ function renderRPanel() {
     <p class="desc fname">받을 파일 이름 <b id="fnPrev">${esc(saveName(st))}.mp4</b></p>
     <h3>스코어보드</h3>
     <div class="field"><label>우리 팀</label><div class="seg" id="bOurs">${["A", "B"].map(t => `<button data-v="${t}" class="${(st.ours || "A") === t ? "on" : ""}">${nm(t)}</button>`).join("")}</div></div>
+    <div class="field"><label>팀 색</label>${["A", "B"].map(t => `<div class="cpick-row"><span class="nm" style="color:var(--team${t}tx,var(--team${t}))">${nm(t)}</span>${colorPick(t, st)}</div>`).join("")}</div>
     <div class="field"><label>우리 팀 줄</label><div class="seg" id="bRow">${[["top", "윗줄"], ["bottom", "아랫줄"]].map(([v, l]) => `<button data-v="${v}" class="${(st.ours_row || "bottom") === v ? "on" : ""}">${l}</button>`).join("")}</div></div>
     <p class="desc" style="margin:-4px 0 12px">바꾸면 영상 위 스코어보드에 바로 보여요. 점수 영상·공개용 영상은 다시 만들어야 반영돼요.</p>
     <h3>내보내기</h3>
@@ -1660,7 +1725,7 @@ function renderRPanel() {
     </div>
     <section class="pub">
       <h3>유튜브 공개용</h3>
-      <p class="desc pub-desc">관중·심판처럼 화면에 잡힌 사람의 머리를 모자이크로 가려요. <b>공개</b>로 바꾼 선수만 얼굴이 그대로 나가요.</p>
+      <p class="desc pub-desc">관중·심판처럼 화면에 잡힌 사람의 머리를 모자이크로 가려요. <b>공개</b>로 바꾼 선수만 얼굴이 그대로 나가요. 영상은 <b>첫 서브 5초 전</b>부터 저장돼요.</p>
       <div class="pub-players" id="pubPlayers"><div class="pp skel"></div><div class="pp skel"></div><div class="pp skel"></div><div class="pp skel"></div></div>
       <div class="toggle-row">스코어보드 같이 넣기<button class="switch ${S.pub.scoreboard ? "on" : ""}" id="pubBoard" role="switch" aria-checked="${S.pub.scoreboard}" aria-label="공개용 영상에 스코어보드 넣기"></button></div>
       <button class="cta" id="pubBtn">${S.meta.has_public ? "공개용 영상 다시 만들기" : "공개용 영상 만들기"}</button>
@@ -1721,6 +1786,7 @@ function renderRPanel() {
     : setBoard(upd));
   $$("#bOurs button").forEach(b => b.onclick = () => setBoard({ ours: b.dataset.v }));
   $$("#bRow button").forEach(b => b.onclick = () => setBoard({ ours_row: b.dataset.v }));
+  bindColorPick($("#rpanel") || document, st, upd => setBoard(upd).then(() => { applyTeamColors(S.result?.setup); if (S.move) renderMove?.(); }));
   if (S.step !== 7) return;
   $("#renderBtn").onclick = startRender;
   $("#pubBoard").onclick = () => { S.pub.scoreboard = !S.pub.scoreboard; const b = $("#pubBoard"); b.classList.toggle("on", S.pub.scoreboard); b.setAttribute("aria-checked", S.pub.scoreboard); };
@@ -1737,7 +1803,7 @@ async function renderPubPlayers() {
     const open = S.pub.exclude.includes(p.no);
     return `<button class="pp ${p.team} ${open ? "open" : ""}" data-no="${p.no}" aria-pressed="${open}" title="${open ? "얼굴 공개 · 누르면 모자이크" : "모자이크 · 누르면 얼굴 공개"}">
       <span class="ph">${p.has_thumb ? `<img src="/api/videos/${S.vid}/players/${p.no}/thumb" alt="">` : ""}<i class="mosaic" aria-hidden="true"></i></span>
-      <span class="pn"><b>선수 ${p.no}</b><small>${esc(p.name)}</small></span>
+      <span class="pn"><b>${esc(p.player || "선수 " + p.no)}</b><small>${esc(p.name)}</small></span>
       <span class="state">${open ? "공개" : "가림"}</span></button>`;
   }).join("") + `<div class="pp-quick">${["A", "B"].map(t => `<button class="icon-btn sm" data-q="${t}">${esc(S.players.find(p => p.team === t)?.name || "팀 " + t)} 공개</button>`).join("")}<button class="icon-btn sm" data-q="none">모두 가림</button></div>`;
   $$(".pp[data-no]", box).forEach(b => b.onclick = () => {
@@ -1814,7 +1880,7 @@ function renderEvList() {
     // 마지막 랠리 줄은 last_won(마지막 랠리 득점 팀)만, 나머지 줄은 서브 팀 고침·확인·추가·삭제만
     const fix = it.kind === "last" ? (e.last_won ? "팀 고침" : "")
       : e.removed ? "삭제" : e.override ? "팀 고침" : e.confirmed ? "확인" : e.manual ? "추가" : "";
-    const sc = it.score ? `<span class="sc"><span style="color:var(--teamA)">${it.score.A}</span>:<span style="color:var(--teamB)">${it.score.B}</span></span>` : `<span class="sc"></span>`;
+    const sc = it.score ? `<span class="sc"><span style="color:var(--teamAtx,var(--teamA))">${it.score.A}</span>:<span style="color:var(--teamBtx,var(--teamB))">${it.score.B}</span></span>` : `<span class="sc"></span>`;
     let what, btns;
     if (it.kind === "start") {
       what = `<span class="sw" style="background:var(--team${it.team})"></span><span class="nm">경기 시작 · ${nm(it.team)} 서브</span>`;
@@ -2240,7 +2306,7 @@ function mDrawPreview() {
 function renderMSetup(v) {
   const st = S.man.setup, m = S.meta, free = !(+st.target > 0) || ![21, 25].includes(+st.target);
   const seg = (g, opts, cur) => `<div class="seg" data-g="${g}">${opts.map(([val, l]) => `<button data-v="${val}" class="${String(cur) === String(val) ? "on" : ""}">${l}</button>`).join("")}</div>`;
-  const sb = (t, k) => `<div class="box"><span class="nm" style="color:var(--team${t})">${esc(mName(t))}</span><b>${+st[k] || 0}</b>
+  const sb = (t, k) => `<div class="box"><span class="nm" style="color:var(--team${t}tx,var(--team${t}))">${esc(mName(t))}</span><b>${+st[k] || 0}</b>
       <span class="pm"><button data-k="${k}" data-d="1" aria-label="${esc(mName(t))} 시작 점수 올리기">+</button><button data-k="${k}" data-d="-1" aria-label="${esc(mName(t))} 시작 점수 내리기">−</button></span></div>`;
   const ruleCur = free ? "free" : String(+st.target);
   v.innerHTML = `<main>
@@ -2404,7 +2470,7 @@ function mRenderSide() {
   const { list, summ } = mPlay(), st = S.man.setup, now = mStateAt(video?.currentTime ?? 0), sc = summ.score;
   const last = list[list.length - 1], srv = last ? last.server : st.first;
   const chk = mCheck();
-  box.innerHTML = `<div class="m-big"><div><span style="color:var(--teamA)">${esc(mName("A"))}${srv === "A" ? " · 서브" : ""}</span><b>${sc.A}</b></div><i>:</i><div><span style="color:var(--teamB)">${esc(mName("B"))}${srv === "B" ? " · 서브" : ""}</span><b>${sc.B}</b></div></div>
+  box.innerHTML = `<div class="m-big"><div><span style="color:var(--teamAtx,var(--teamA))">${esc(mName("A"))}${srv === "A" ? " · 서브" : ""}</span><b>${sc.A}</b></div><i>:</i><div><span style="color:var(--teamBtx,var(--teamB))">${esc(mName("B"))}${srv === "B" ? " · 서브" : ""}</span><b>${sc.B}</b></div></div>
     <div class="m-chips"><span>${mRuleText(st)}</span>${summ.gtw > 1 ? `<span>${summ.game}게임</span>` : ""}<span>랠리 ${summ.rallies}개</span>${summ.over ? `<span class="${chk ? "bad" : "ok"}">${chk ? "경기 끝 뒤 득점 있음" : "경기 끝"}</span>` : ""}</div>
     ${summ.games.length && summ.gtw > 1 ? `<div class="m-chips">${summ.games.map((g, i) => `<span>${i + 1}G ${g.A}:${g.B}</span>`).join("")}</div>` : ""}
     <div class="m-lh"><div class="seg m-tabs"><button data-tab="pts" class="${S.mTab !== "hl" ? "on" : ""}">득점 기록 ${list.length}</button><button data-tab="hl" class="${S.mTab === "hl" ? "on" : ""}">하이라이트 ${S.man.highlights.length}${S.mHlStart != null ? " ●" : ""}</button></div><span id="mSaved" class="m-saved ok">${mSaveT ? "저장 중" : "자동 저장됨"}</span></div>
@@ -2492,7 +2558,7 @@ function renderMSave(v) {
   v.innerHTML = `<main class="m-save">
     <section class="card panel">
       <h2>기록 요약</h2>
-      <div class="m-big lg"><div><span style="color:var(--teamA)">${esc(mName("A"))}</span><b>${summ.score.A}</b></div><i>:</i><div><span style="color:var(--teamB)">${esc(mName("B"))}</span><b>${summ.score.B}</b></div>
+      <div class="m-big lg"><div><span style="color:var(--teamAtx,var(--teamA))">${esc(mName("A"))}</span><b>${summ.score.A}</b></div><i>:</i><div><span style="color:var(--teamBtx,var(--teamB))">${esc(mName("B"))}</span><b>${summ.score.B}</b></div>
         <p>랠리 ${summ.rallies}개<br>${mRuleText(st)}${summ.games.length > 1 ? `<br>${summ.games.map(g => `${g.A}:${g.B}`).join(" · ")}` : ""}</p></div>
       <div class="m-worm"><span>점수 차 흐름 (위 ${esc(mName("A"))} · 아래 ${esc(mName("B"))})</span>
         <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true"><line x1="0" y1="${H / 2}" x2="${W}" y2="${H / 2}" class="mid"/><polyline points="${pts}"/></svg></div>
@@ -2518,7 +2584,7 @@ function renderMSave(v) {
     ${chk && !S.man.confirmed ? `<div class="m-modal" id="mModal"><div class="m-dlg card" role="dialog" aria-modal="true" aria-labelledby="mmT">
       <div class="m-dh"><span class="m-wic"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 2 20h20z"/><path d="M12 10v4M12 17h.01"/></svg></span>
         <div><h3 id="mmT">${chk.title}</h3><p>${esc(chk.body)}</p></div></div>
-      <div class="m-cmp"><div><span>설정</span><b>${chk.rule}</b></div><div class="w"><span>기록한 최종 점수</span><b><em style="color:var(--teamA)">${summ.score.A}</em> : <em style="color:var(--teamB)">${summ.score.B}</em></b></div></div>
+      <div class="m-cmp"><div><span>설정</span><b>${chk.rule}</b></div><div class="w"><span>기록한 최종 점수</span><b><em style="color:var(--teamAtx,var(--teamA))">${summ.score.A}</em> : <em style="color:var(--teamBtx,var(--teamB))">${summ.score.B}</em></b></div></div>
       <ul>${chk.why.map(x => `<li>${x}</li>`).join("")}</ul>
       <div class="m-da"><button class="mc-go ghost" id="mmBack">기록 다시 보기</button><button class="mc-go" id="mmOk">이대로 저장</button></div></div></div>` : ""}`;
   $("#mBack").onclick = () => goM(3);
@@ -2538,7 +2604,7 @@ function mPubHtml() {
   const ready = S.meta.config && S.meta.has_tracks && !S.trackJob;
   return `<section class="pub m-pub">
       <h3>유튜브 공개용</h3>
-      <p class="desc pub-desc">화면에 잡힌 사람의 머리를 모자이크로 가려요.${ready ? " <b>공개</b>로 바꾼 선수만 얼굴이 그대로 나가요." : ""}</p>
+      <p class="desc pub-desc">화면에 잡힌 사람의 머리를 모자이크로 가려요.${ready ? " <b>공개</b>로 바꾼 선수만 얼굴이 그대로 나가요." : ""} 영상은 <b>첫 서브 5초 전</b>부터 저장돼요.</p>
       ${S.trackJob ? `<p class="desc trk" id="mTrk">선수 추적 중…</p>`
         : ready ? `<div class="pub-players" id="pubPlayers"><div class="pp skel"></div><div class="pp skel"></div><div class="pp skel"></div><div class="pp skel"></div></div>
           <button class="link-btn" id="mPubPick">선수 다시 지정</button>`
