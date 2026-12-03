@@ -1728,8 +1728,10 @@ function renderRPanel() {
       <p class="desc pub-desc">관중·심판처럼 화면에 잡힌 사람의 머리를 모자이크로 가려요. <b>공개</b>로 바꾼 선수만 얼굴이 그대로 나가요. 영상은 <b>첫 서브 5초 전</b>부터 저장돼요.</p>
       <div class="pub-players" id="pubPlayers"><div class="pp skel"></div><div class="pp skel"></div><div class="pp skel"></div><div class="pp skel"></div></div>
       <div class="toggle-row">스코어보드 같이 넣기<button class="switch ${S.pub.scoreboard ? "on" : ""}" id="pubBoard" role="switch" aria-checked="${S.pub.scoreboard}" aria-label="공개용 영상에 스코어보드 넣기"></button></div>
-      <button class="cta" id="pubBtn">${S.meta.has_public ? "공개용 영상 다시 만들기" : "공개용 영상 만들기"}</button>
-      <a class="icon-btn pub-dl ${S.meta.has_public ? "" : "hidden"}" id="dlPublic" href="/api/videos/${S.vid}/download/public.mp4">공개용 영상 받기${S.meta.public ? ` · 머리 ${S.meta.public.masked_heads.toLocaleString()}개 가림` : ""}</a>
+      ${S.meta.has_public   // 만든 뒤: 큰 버튼 = 받기, 아래 작은 버튼 = 다시 만들기
+        ? `<a class="cta" id="dlPublic" href="/api/videos/${S.vid}/download/public.mp4"><span>공개용 영상 받기</span>${S.meta.public ? `<small>머리 ${S.meta.public.masked_heads.toLocaleString()}개 가림${S.meta.public.start_t ? ` · ${fmtTime(S.meta.public.start_t)}부터` : ""}</small>` : ""}</a>
+           <button class="icon-btn pub-dl" id="pubBtn">공개용 영상 다시 만들기</button>`
+        : `<button class="cta" id="pubBtn">공개용 영상 만들기</button>`}
     </section>`}`;
   $$("#evFilter button").forEach(b => b.onclick = () => { S.evFilter = b.dataset.f; renderRPanel(); });
   $("#toSave")?.addEventListener("click", () => { S.review = null; go(7); });
@@ -1803,7 +1805,7 @@ async function renderPubPlayers() {
     const open = S.pub.exclude.includes(p.no);
     return `<button class="pp ${p.team} ${open ? "open" : ""}" data-no="${p.no}" aria-pressed="${open}" title="${open ? "얼굴 공개 · 누르면 모자이크" : "모자이크 · 누르면 얼굴 공개"}">
       <span class="ph">${p.has_thumb ? `<img src="/api/videos/${S.vid}/players/${p.no}/thumb" alt="">` : ""}<i class="mosaic" aria-hidden="true"></i></span>
-      <span class="pn"><b>${esc(p.player || "선수 " + p.no)}</b><small>${esc(p.name)}</small></span>
+      <span class="pn"><b title="${esc(p.player || "")}">${esc((p.player || "선수 " + p.no).replace(`${p.team}팀-`, ""))}</b><small>${esc(p.name)}</small></span>
       <span class="state">${open ? "공개" : "가림"}</span></button>`;
   }).join("") + `<div class="pp-quick">${["A", "B"].map(t => `<button class="icon-btn sm" data-q="${t}">${esc(S.players.find(p => p.team === t)?.name || "팀 " + t)} 공개</button>`).join("")}<button class="icon-btn sm" data-q="none">모두 가림</button></div>`;
   $$(".pp[data-no]", box).forEach(b => b.onclick = () => {
@@ -1833,7 +1835,7 @@ function pollPublic() {
         S.publicJob = null; S.pubVer = Date.now(); S.meta = { ...S.meta, ...(await api(`/api/videos/${S.vid}`)) };
         toast(`공개용 영상을 만들었어요 · ${j.stages[0].msg}`); S.step === 8 ? renderMSave($("#view")) : renderResult($("#view")); return;
       }
-      if (["error", "cancelled"].includes(j.state)) { S.publicJob = null; toast("공개용 영상 만들기 실패: " + j.error, true); if (b) { b.disabled = false; b.textContent = "공개용 영상 만들기"; } return; }
+      if (["error", "cancelled"].includes(j.state)) { S.publicJob = null; toast("공개용 영상 만들기 실패: " + j.error, true); if (b) { b.disabled = false; b.textContent = S.meta.has_public ? "공개용 영상 다시 만들기" : "공개용 영상 만들기"; } return; }
     } catch (e) { S.publicJob = null; toast(e.message, true); return; }
     setTimeout(tick, 1000);
   };
@@ -2611,8 +2613,10 @@ function mPubHtml() {
         : `<p class="desc pub-all">지금은 <b>선수까지 모두</b> 가려요.</p><button class="icon-btn sm" id="mPubPick">선수 얼굴은 보이게 하기 · 코트·선수 지정</button>`}
       <div class="toggle-row">스코어보드 같이 넣기<button class="switch ${S.pub.scoreboard ? "on" : ""}" id="pubBoard" role="switch" aria-checked="${S.pub.scoreboard}" aria-label="공개용 영상에 스코어보드 넣기"></button></div>
       ${S.meta.has_public && !S.publicJob ? `<video src="/api/videos/${S.vid}/stream?kind=public&v=${S.pubVer || 0}" controls playsinline preload="metadata" class="m-outv"></video>` : ""}
-      <button class="cta" id="pubBtn" ${S.trackJob ? "disabled" : ""}>${S.meta.has_public ? "공개용 영상 다시 만들기" : ready ? "공개용 영상 만들기" : "공개용 영상 만들기 (모두 가림)"}</button>
-      ${S.meta.has_public ? `<a class="mc-go ghost m-dl" href="/api/videos/${S.vid}/download/public.mp4">공개용 영상 받기${S.meta.public ? ` · 머리 ${S.meta.public.masked_heads.toLocaleString()}개 가림` : ""}</a>` : ""}
+      ${S.meta.has_public
+        ? `<a class="cta" href="/api/videos/${S.vid}/download/public.mp4"><span>공개용 영상 받기</span>${S.meta.public ? `<small>머리 ${S.meta.public.masked_heads.toLocaleString()}개 가림${S.meta.public.start_t ? ` · ${fmtTime(S.meta.public.start_t)}부터` : ""}</small>` : ""}</a>
+           <button class="icon-btn pub-dl" id="pubBtn" ${S.trackJob ? "disabled" : ""}>공개용 영상 다시 만들기</button>`
+        : `<button class="cta" id="pubBtn" ${S.trackJob ? "disabled" : ""}>${ready ? "공개용 영상 만들기" : "공개용 영상 만들기 (모두 가림)"}</button>`}
     </section>`;
 }
 function mPubBind() {

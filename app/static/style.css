@@ -343,7 +343,7 @@ kbd{font:600 11px "Barlow Condensed","Noto Sans KR",sans-serif;border:1px solid 
 .pp:not(.open) .ph img{filter:saturate(.4) contrast(.9)}
 .pp.open .ph .mosaic{opacity:0}
 .pp .pn{display:flex;flex-direction:column;min-width:0}
-.pp .pn b{font:700 17px "Barlow Condensed","Noto Sans KR",sans-serif}
+.pp .pn b{font:700 17px "Barlow Condensed","Noto Sans KR",sans-serif;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pp .pn small{color:var(--muted);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pp .state{font-size:11px;font-weight:700;justify-self:start;padding:1px 8px;border-radius:999px;background:var(--line);color:var(--muted)}
 .pp.open{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 14%,var(--bg2))}
@@ -352,6 +352,8 @@ kbd{font:600 11px "Barlow Condensed","Noto Sans KR",sans-serif;border:1px solid 
 .pp-quick .icon-btn{flex:1;justify-content:center}
 .pub .cta{margin-top:14px}
 .pub-dl{width:100%;justify-content:center;margin-top:8px;text-decoration:none}
+a.cta{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;text-decoration:none;box-sizing:border-box;text-align:center}
+a.cta small{font:600 12px "Noto Sans KR",sans-serif;letter-spacing:0;opacity:.85}
 
 /* ---------------- 코트 지정 (점·라인) ---------------- */
 .court-pick{display:grid;grid-template-columns:150px 1fr;gap:14px;align-items:center;margin:0 0 10px}
