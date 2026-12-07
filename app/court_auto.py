@@ -25,6 +25,9 @@ XS = [0.0, C.SIDE_SGL, W / 2, W - C.SIDE_SGL, W]                          # 세�
 YS = [0.0, C.LONG_DBL, NET - C.SHORT, NET + C.SHORT, L - C.LONG_DBL, L]   # 가로 라인 y
 PEOPLE_W = 0.08     # 사람 1명(반코트당 2명까지) 들어갈 때 점수(최고 점수 대비)
 TOP = 30            # 다듬어 볼 후보 수
+ALTS = 3            # 사용자가 고를 수 있게 돌려주는 서로 다른 후보 수 (첫째 = 가장 좋은 것)
+CAM_ASYM = 0.12     # 카메라 검사: 코트로 카메라를 역산했을 때 두 축 크기 차가 이보다 크면 진짜 카메라로 찍을 수 없는 후보
+                    # (먼 쪽 라인을 뒤 코트 라인으로 잘못 맞춘 후보가 0.25~0.31, 맞은 후보는 0.06 이하). 0이면 끔
 
 
 def model_lines():
@@ -247,6 +250,34 @@ def _refine(H0, dist):
     return np.r_[p, 1.0].reshape(3, 3)
 
 
+def camera(Hs, w, h):
+    """코트→화면 호모그래피 [N,3,3] → (초점거리 f[N] px, 카메라 [R|t] 의 R[N,3,3], t[N,3], 높이[N] m, 비대칭[N]).
+    주점 = 화면 가운데, 정사각 픽셀 가정. 말이 안 되는 후보(f² ≤ 0)는 f = nan"""
+    T = np.array([[1, 0, -w / 2], [0, 1, -h / 2], [0, 0, 1.0]])
+    G = np.einsum("ij,njk->nik", T, Hs)
+    h1, h2, h3 = G[:, :, 0], G[:, :, 1], G[:, :, 2]
+    den = h1[:, 2] * h2[:, 2]
+    f2 = -(h1[:, 0] * h2[:, 0] + h1[:, 1] * h2[:, 1]) / np.where(np.abs(den) < 1e-15, 1e-15, den)
+    f = np.sqrt(np.where(f2 > 0, f2, np.nan))
+    Ki = np.stack([1 / f, 1 / f, np.ones_like(f)], 1)
+    a, b, c = h1 * Ki, h2 * Ki, h3 * Ki
+    na, nb = np.linalg.norm(a, axis=1), np.linalg.norm(b, axis=1); sc = (na + nb) / 2
+    r1, r2, t = a / sc[:, None], b / sc[:, None], c / sc[:, None]
+    sg = np.where(t[:, 2] < 0, -1.0, 1.0)[:, None]
+    r1, r2, t = r1 * sg, r2 * sg, t * sg
+    R = np.stack([r1, r2, np.cross(r1, r2)], 2)
+    cam = -np.einsum("nji,nj->ni", R, t)
+    return f, R, t, -cam[:, 2], np.abs(na - nb) / sc
+
+
+def _cam_ok(Hs, w, h):
+    """카메라로 말이 되는 후보: 초점거리 0.25~3 × 화면 폭, 높이 0.3~10 m, 두 축 크기 차 CAM_ASYM 안"""
+    if CAM_ASYM <= 0:
+        return np.ones(len(Hs), bool)
+    f, _, _, hgt, asym = camera(Hs, w, h)
+    return np.isfinite(f) & (f > 0.25 * w) & (f < 3 * w) & (hgt > 0.3) & (hgt < 10) & (asym < CAM_ASYM)
+
+
 def _chunks(fn, Hs, n=5000):
     return np.concatenate([fn(Hs[i:i + n]) for i in range(0, len(Hs), n)]) if len(Hs) else np.zeros(0)
 
@@ -271,6 +302,8 @@ def find(im: np.ndarray, feet=()) -> tuple[np.ndarray | None, dict]:
     f1, f2 = _family(wts, segs, vp1), _family(wts, segs, vp2)
     Hs = np.concatenate([_hypotheses(f1, f2), _hypotheses(f2, f1)])
     Hs = Hs[_chunks(lambda x: _sane(x, (h, w)), Hs, 20000).astype(bool)] if len(Hs) else Hs
+    if len(Hs):
+        Hs = Hs[_chunks(lambda x: _cam_ok(x, w, h), Hs, 20000).astype(bool)]
     if not len(Hs):
         return None, {"why": "그럴듯한 코트 후보가 없어요"}
     hit = cv2.dilate(mask, np.ones((7, 7), np.uint8)).astype(bool)
@@ -292,19 +325,98 @@ def find(im: np.ndarray, feet=()) -> tuple[np.ndarray | None, dict]:
     cands = []
     for i in picked:
         Hr = _refine(Hs[i], dist)
-        if _sane(Hr[None], (h, w))[0]:
+        if _sane(Hr[None], (h, w))[0] and _cam_ok(Hr[None], w, h)[0]:
             cands.append((Hr, float(_score(Hr[None], hit, floor, 1.0)[0]), int(_players(Hr[None], feet)[0])))
     if not cands or max(c[1] for c in cands) <= 0:
         return None, {"why": "코트 라인과 잘 겹치는 후보가 없어요"}
     smax = max(c[1] for c in cands)
-    Hb, sb, pb = max(cands, key=lambda c: c[1] / smax + PEOPLE_W * c[2])
+    cands.sort(key=lambda c: -(c[1] / smax + PEOPLE_W * c[2]))
+    Hb, sb, pb = cands[0]
+    alts, sub = [], MS[::5]   # 고를 수 있게 서로 다른 후보 (화면에서 평균 25px 넘게 다른 것) 최대 ALTS 개
+    for c in cands:
+        q = project(c[0][None], sub)[0][0]
+        if all(np.median(np.linalg.norm(q - project(a[None], sub)[0][0], axis=1)) > 25 for a in alts):
+            alts.append(c[0])
+        if len(alts) >= ALTS:
+            break
     # 확인용: 화면 안 바닥에 그린 코트 라인 중 실제 라인 위에 놓인 비율
     q, wz = project(Hb[None], MS)
     x, y = q[0, :, 0], q[0, :, 1]
     ins = (wz[0] > 0) & (x >= 0) & (y >= 0) & (x < w - 1) & (y < h - 1)
     ins &= floor[np.clip(y, 0, h - 1).astype(int), np.clip(x, 0, w - 1).astype(int)]
     on = ins & hit[np.clip(y, 0, h - 1).astype(int), np.clip(x, 0, w - 1).astype(int)]
-    return Hb, {"players": pb, "line_ratio": round(float(on.sum() / max(ins.sum(), 1)), 2), "candidates": int(len(Hs))}
+    return Hb, {"players": pb, "line_ratio": round(float(on.sum() / max(ins.sum(), 1)), 2), "candidates": int(len(Hs)), "alts": alts}
+
+
+# ---------------------------------------------------------------- 반코트 찍기 → 반대편 맞추기
+
+def masks(im):
+    """한 프레임의 (라인 후보 거리 변환, 라인 후보(±3px), 바닥). 반코트 맞추기에 쓴다"""
+    floor = cv2.dilate(floor_mask(im), np.ones((21, 21), np.uint8)).astype(bool)
+    mask = line_mask(im) & floor
+    dist = cv2.distanceTransform((1 - mask).astype(np.uint8), cv2.DIST_L2, 3).astype(np.float64)
+    hit = cv2.dilate(mask, np.ones((7, 7), np.uint8)).astype(bool)
+    return dist, hit, floor
+
+
+def _on_ratio(H, hit, floor, sel):
+    """표본 sel 중 화면 안 바닥에 보이는 것 가운데 실제 라인 위(±3px)에 놓인 비율, 보이는 표본 수"""
+    h, w = hit.shape
+    q, wz = project(H[None], MS[sel]); q = q[0]
+    ins = (wz[0] > 0) & (q[:, 0] >= 0) & (q[:, 1] >= 0) & (q[:, 0] < w - 1) & (q[:, 1] < h - 1)
+    xi = np.clip(q[:, 0], 0, w - 1).astype(int); yi = np.clip(q[:, 1], 0, h - 1).astype(int)
+    ins &= floor[yi, xi]
+    n = int(ins.sum())
+    return (float((ins & hit[yi, xi]).sum()) / n if n else 0.0), n
+
+
+def snap_half(H0, pc, pp, mk, half="near", max_dev=5.0):
+    """사람이 반코트(half) 교차점 pc(m) ↔ pp(px)를 찍어 구한 H0 를, 찍은 점은 거의 그대로(max_dev px 안) 두고
+    반대편 반코트 라인이 실제 라인 위에 오도록 다듬는다. 가까운 쪽 몇 px 오차가 먼 쪽에선 크게 벌어지는 걸 바로잡는다.
+    → (H, 정보). 나아지지 않거나 카메라로 말이 안 되면 H0 그대로"""
+    from scipy.optimize import least_squares
+    dist, hit, floor = mk
+    h, w = dist.shape
+    pc = np.float64(pc).reshape(-1, 2); pp = np.float64(pp).reshape(-1, 2)
+    opp = MS[:, 1] < NET - 1e-6 if half == "near" else MS[:, 1] > NET + 1e-6
+    r0, n_opp = _on_ratio(H0, hit, floor, opp)
+    info = {"before": round(r0, 2), "after": round(r0, 2), "visible": n_opp, "snapped": False,
+            "cam_ok": bool(_cam_ok(H0[None], w, h)[0])}
+    if n_opp < 8:
+        return H0, info
+
+    def res(p, cap, wt):
+        Hp = np.r_[p, 1.0].reshape(1, 3, 3)
+        q, wz = project(Hp, MS); q = q[0]
+        ins = (wz[0] > 0) & (q[:, 0] >= 0) & (q[:, 1] >= 0) & (q[:, 0] < w - 1) & (q[:, 1] < h - 1)
+        x = np.clip(q[:, 0], 0, w - 1.001); y = np.clip(q[:, 1], 0, h - 1.001)
+        x0 = x.astype(int); y0 = y.astype(int); fx = x - x0; fy = y - y0
+        d = (dist[y0, x0] * (1 - fx) * (1 - fy) + dist[y0, x0 + 1] * fx * (1 - fy)
+             + dist[y0 + 1, x0] * (1 - fx) * fy + dist[y0 + 1, x0 + 1] * fx * fy)
+        d = np.where(ins, np.minimum(d, cap), 0.0)
+        e = (project(Hp, pc)[0][0] - pp).ravel()
+        return np.r_[d, wt * e]
+
+    best = None
+    p0 = (H0 / H0[2, 2]).reshape(-1)[:8].copy()
+    for wt in (2.0, 5.0, 15.0):   # 찍은 점 무게: 가볍게부터 (반대편이 많이 따라가게), 점이 너무 밀리면 무겁게
+        try:
+            p = p0
+            for cap in (12.0, 5.0):
+                p = least_squares(res, p, args=(cap, wt), x_scale="jac", max_nfev=300).x
+        except Exception:  # noqa: BLE001
+            continue
+        Hr = np.r_[p, 1.0].reshape(3, 3)
+        dev = float(np.abs(project(Hr[None], pc)[0][0] - pp).max())
+        if dev > max_dev or not _sane(Hr[None], (h, w))[0] or not _cam_ok(Hr[None], w, h)[0]:
+            continue
+        r1, _ = _on_ratio(Hr, hit, floor, opp)
+        best = (Hr, r1, dev)
+        break
+    if best and (best[1] >= r0 + 0.05 or (best[1] >= 0.6 and best[1] >= r0)):
+        info.update(after=round(best[1], 2), snapped=True, dev=round(best[2], 1), cam_ok=True)
+        return best[0], info
+    return H0, info
 
 
 # ---------------------------------------------------------------- 코트 지정 화면용 점·라인
@@ -318,16 +430,24 @@ def handles(H: np.ndarray, w: int, h: int) -> dict:
     라인 위 2곳은 보이는 구간 양 끝 안쪽. 화면 밖이면 가장 좁은 화면 밖 여백 안쪽 구간에서 고른다."""
     lines = []
     for a, b in OUTER:
-        s = np.linspace(0, 1, 400)
-        pts = np.stack([a[0] + (b[0] - a[0]) * s, a[1] + (b[1] - a[1]) * s], 1)
-        q, wz = project(H[None], pts); q = q[0]
+        # 바깥 라인이 화면 안에 안 보이면 바로 안쪽 평행선(단식 사이드라인 · 롱서비스 라인, 0.8m 안)을 쓴다 → 화면 밖 여백 없이 끌 수 있게
+        ina = [a[0] + (0.46 if a[0] == 0 else -0.46), a[1]] if a[0] == b[0] else [a[0], a[1] + (C.LONG_DBL if a[1] == 0 else -C.LONG_DBL)]
+        inb = [b[0] + (0.46 if b[0] == 0 else -0.46), b[1]] if a[0] == b[0] else [b[0], b[1] + (C.LONG_DBL if b[1] == 0 else -C.LONG_DBL)]
+        found = None
         for fx, fy in WIDE:
-            ok = (wz[0] > 0) & (q[:, 0] >= -w * fx) & (q[:, 0] <= w * (1 + fx)) & (q[:, 1] >= -h * fy) & (q[:, 1] <= h * (1 + fy))
-            idx = np.where(ok)[0]
-            if len(idx) >= 2 and np.linalg.norm(q[idx[-1]] - q[idx[0]]) >= 0.08 * w:
+            for la, lb in ((a, b), (ina, inb)) if fx == 0 else ((a, b),):
+                s = np.linspace(0, 1, 400)
+                pts = np.stack([la[0] + (lb[0] - la[0]) * s, la[1] + (lb[1] - la[1]) * s], 1)
+                q, wz = project(H[None], pts); q = q[0]
+                ok = (wz[0] > 0) & (q[:, 0] >= -w * fx) & (q[:, 0] <= w * (1 + fx)) & (q[:, 1] >= -h * fy) & (q[:, 1] <= h * (1 + fy))
+                idx = np.where(ok)[0]
+                if len(idx) >= 2 and np.linalg.norm(q[idx[-1]] - q[idx[0]]) >= 0.08 * w:
+                    found = (la, lb, q, idx); break
+            if found:
                 break
-        else:
+        if not found:
             continue
+        a, b, q, idx = found
         i0, i1 = idx[0], idx[-1]
         k0, k1 = int(round(i0 + (i1 - i0) * 0.1)), int(round(i1 - (i1 - i0) * 0.1))
         lines.append({"line": [list(a), list(b)], "px": [[round(float(v), 1) for v in q[k0]], [round(float(v), 1) for v in q[k1]]]})

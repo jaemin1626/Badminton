@@ -8,7 +8,7 @@ const STEP_SHOWN = [0, 1, 2, 3, 4, 5, 7];   // 단계 표시줄에 보이는 단
 const HINTS = [
   "mp4 · mov 지원",
   "←/→ 1프레임 · Shift+←/→ 1초 이동",
-  "도면에서 점·라인을 고르고 영상에서 클릭 · Esc 그만 찍기 · 방향키 미세 조정",
+  "영상에서 교차점 클릭 · 누른 채 끌면 확대경으로 미세 조정 · Ctrl+Z 되돌리기 · 방향키 1px",
   "팀을 고르고 선수 박스를 클릭 · 다시 클릭하면 해제",
   "왼쪽 위 스코어보드 미리보기 · 결과 영상에도 그대로 들어가요",
   "분석은 서버 GPU에서 진행돼요",
@@ -23,6 +23,7 @@ const S = {
   step: 0, vid: null, meta: null, frame: 0,
   corners: null, showLines: true,
   cpts: [], clines: [], pick: null, sel: null, drag: null, fit: null, wide: false, inner: false, guide: null,
+  cmode: "auto", half: "near", htgt: null, hskip: [], hist: [], autoRes: null, snap: null,   // 코트 지정: 자동 → 반코트 찍기 → 반대편 맞추기 (free = 점·라인 직접)
   people: [], detFrame: -1, detecting: false, assign: {}, activeTeam: "A", showPose: true,
   teams: { A: { name: "팀 A" }, B: { name: "팀 B" } },
   fmt: { mode: "doubles", first: "A", scoreA: 0, scoreB: 0, target: 21, games_to_win: 1, ours: "A", ours_row: "bottom", scoreboard: true, game: 1 },
@@ -116,13 +117,15 @@ const LINE_CATALOG = [
 for (const c of LINE_CATALOG) { const [[x1, y1], [x2, y2]] = c.l; c.outer = (x1 === x2 && (x1 === 0 || x1 === W_M)) || (y1 === y2 && (y1 === 0 || y1 === L_M)); }
 const sameC = (a, b) => Math.abs(a[0] - b[0]) < 1e-6 && Math.abs(a[1] - b[1]) < 1e-6;
 const sameL = (a, b) => sameC(a[0], b[0]) && sameC(a[1], b[1]);
+// 순서대로 찍기: 라인이 만나는 교차점 위주 (선 두 개가 만나는 곳은 영상에서 정확히 짚기 쉽다). 안 보이면 건너뛰기
+const ptIdx = c => CATALOG.findIndex(q => sameC(q.c, c));
+const HOW_X = "두 라인이 만나는 곳을 한 번 클릭 (안 보이면 건너뛰기)";
 const GUIDE = [
-  { kind: "p", i: CATALOG.findIndex(q => sameC(q.c, [0, NET])), how: "바닥에 닿은 곳을 한 번 클릭" },
-  { kind: "p", i: CATALOG.findIndex(q => sameC(q.c, [W_M, NET])), how: "바닥에 닿은 곳을 한 번 클릭" },
-  { kind: "l", i: 0, how: "라인 위 서로 먼 곳 2군데 클릭 (끝이 화면 밖이어도 보이는 곳 아무 데나)" },
-  { kind: "l", i: 3, how: "라인 위 서로 먼 곳 2군데 클릭" },
-  { kind: "l", i: 4, how: "라인 위 서로 먼 곳 2군데 클릭" },
-  { kind: "l", i: 9, how: "라인 위 서로 먼 곳 2군데 클릭 (화면 아래로 잘려 있으면 건너뛰기)" },
+  { kind: "p", i: ptIdx([0, 0]), how: HOW_X }, { kind: "p", i: ptIdx([W_M, 0]), how: HOW_X },
+  { kind: "p", i: ptIdx([0, NET]), how: "기둥이 바닥에 닿은 곳을 한 번 클릭" }, { kind: "p", i: ptIdx([W_M, NET]), how: "기둥이 바닥에 닿은 곳을 한 번 클릭" },
+  { kind: "p", i: ptIdx([0, NET + SHORT]), how: HOW_X }, { kind: "p", i: ptIdx([W_M, NET + SHORT]), how: HOW_X },
+  { kind: "p", i: ptIdx([0, L_M - LONG_DBL]), how: HOW_X }, { kind: "p", i: ptIdx([W_M, L_M - LONG_DBL]), how: HOW_X },
+  { kind: "p", i: ptIdx([0, L_M]), how: HOW_X + " · 화면 아래로 잘렸으면 건너뛰기" }, { kind: "p", i: ptIdx([W_M, L_M]), how: HOW_X + " · 화면 아래로 잘렸으면 건너뛰기" },
 ];
 const guideDone = g => g.kind === "p" ? S.cpts.some(q => sameC(q.court, CATALOG[g.i].c)) : S.clines.some(l => sameL(l.line, LINE_CATALOG[g.i].l) && l.px.length >= 2);
 function guideNext(from = 0) {
@@ -137,6 +140,8 @@ function skipGuide() { if (S.guide == null) return; if (!guideNext(S.guide + 1))
 const cName = c => CATALOG.find(q => sameC(q.c, c))?.name || "점";
 const lName = l => LINE_CATALOG.find(c => sameL(c.l, l))?.name || "라인";
 const goodLines = () => S.clines.filter(l => l.px.length >= 2);
+// 맞출 때 보낼 점: 반대편 모서리를 사람이 끌어 고친 손잡이(adj)는 무게 3 (끈 곳으로 라인이 따라오게)
+const fitPts = () => S.cpts.map(q => ({ court: q.court, px: q.px, w: q.w ?? (q.role === "adj" ? 3 : 1) }));
 const eqCount = () => 2 * S.cpts.length + 2 * goodLines().length;
 // 카메라 뒤로 넘어가는 점은 null
 const mapS = (H, [X, Y]) => { const d = H[6] * X + H[7] * Y + H[8]; if (d <= 1e-9) return null; return [(H[0] * X + H[1] * Y + H[2]) / d, (H[3] * X + H[4] * Y + H[5]) / d]; };
@@ -146,8 +151,22 @@ const curH = () => S.fit && !S.fit.error ? S.fit.H : null;
 const SIDES = [{ k: "left", nm: "왼쪽 사이드라인", ax: 0, v: 0 }, { k: "right", nm: "오른쪽 사이드라인", ax: 0, v: W_M },
   { k: "far", nm: "먼 쪽 엔드라인", ax: 1, v: 0 }, { k: "near", nm: "가까운 쪽 엔드라인", ax: 1, v: L_M }];
 const onSide = (c, sd) => Math.abs(c[sd.ax] - sd.v) < 1e-6;
-const sideFixed = sd => goodLines().some(l => onSide(l.line[0], sd) && onSide(l.line[1], sd)) || S.cpts.filter(q => onSide(q.court, sd)).length >= 2;
+// 면에서 0.8m 안쪽(롱서비스 · 단식 사이드라인)의 교차점 2개도 그 면을 정한 걸로 본다 (조금만 바깥으로 이어 그리면 됨)
+const nearSide = (c, sd) => Math.abs(c[sd.ax] - sd.v) <= 0.8;
+const sideFixed = sd => goodLines().some(l => nearSide(l.line[0], sd) && nearSide(l.line[1], sd))
+  || new Set(S.cpts.filter(q => nearSide(q.court, sd)).map(q => q.court[1 - sd.ax].toFixed(2))).size >= 2;
 const sidesMissing = () => SIDES.filter(sd => !sideFixed(sd));
+// 가장 크게 어긋난 점·라인을 짚어 준다 (8px 넘고, 나머지보다 눈에 띄게 클 때)
+function worstMsg(f, thr = 8) {
+  if (!f || f.error) return "";
+  const gl = goodLines();
+  const all = [...(f.errors || []).map((e, i) => ({ e, nm: `${i + 1}번 ${cName(S.cpts[i].court)}` })),
+    ...(f.line_errors || []).map((e, i) => ({ e, nm: `L${S.clines.indexOf(gl[i]) + 1} ${lName(gl[i].line)}` }))];
+  if (!all.length) return "";
+  const w = all.reduce((a, b) => b.e > a.e ? b : a);
+  if (w.e <= thr) return "";
+  return `<span class="bad-t"><b>${esc(w.nm)}</b>이(가) ${w.e.toFixed(1)}px 어긋나요.</span> 다른 교차점을 찍었거나 화면 밖을 어림으로 찍었을 수 있어요. 끌어서 고치거나 지워 보세요`;
+}
 function courtOk() {
   const f = S.fit;
   return !!(f && !f.error && eqCount() >= 8 && f.mean_err <= 12 && !sidesMissing().length && S.corners && convex(S.corners));
@@ -157,9 +176,9 @@ function refit(now = false) {
   clearTimeout(fitTimer);
   const run = async () => {
     const seq = ++fitSeq;
-    if (eqCount() < 8) { S.fit = null; afterFit(); return; }
+    if (eqCount() < 8 || (S.cmode === "half" && !halfReady())) { S.fit = null; afterFit(); return; }
     try {
-      const r = await api("/api/court/fit", { method: "POST", json: { points: S.cpts, lines: goodLines() } });
+      const r = await api("/api/court/fit", { method: "POST", json: { points: fitPts(), lines: goodLines() } });
       if (seq !== fitSeq) return;
       S.fit = { ...r, H: r.h_court2px.flat() };
       const cs = COURT.map(c => mapS(S.fit.H, c));
@@ -169,8 +188,12 @@ function refit(now = false) {
   };
   if (now) run(); else fitTimer = setTimeout(run, 60);
 }
-function afterFit() { if (S.step === 2 || S.step === 3) drawOverlay(); if (S.step === 2) renderPanel(); saveLocal(); }
+function afterFit() {
+  if (S.step === 2 && S.cmode === "half" && !S.drag && S.htgt && !S.htgtPinned) halfNext();
+  if (S.step === 2 || S.step === 3) drawOverlay(); if (S.step === 2) renderPanel(); saveLocal();
+}
 function placeCourt(px) {
+  pushHist();
   if (S.pick.kind === "p") {
     const c = CATALOG[S.pick.i].c, i = S.cpts.findIndex(q => sameC(q.court, c));
     if (i >= 0) S.cpts[i].px = px; else S.cpts.push({ court: [...c], px });
@@ -187,9 +210,13 @@ function placeCourt(px) {
 function selRef() { return !S.sel ? null : S.sel.kind === "p" ? S.cpts[S.sel.i]?.px : S.clines[S.sel.i]?.px[S.sel.j]; }
 function delSel() {
   if (!S.sel) return;
+  pushHist();
   if (S.sel.kind === "p") S.cpts.splice(S.sel.i, 1);
   else { const l = S.clines[S.sel.i]; l.px.splice(S.sel.j, 1); if (!l.px.length) S.clines.splice(S.sel.i, 1); }
-  S.sel = null; drawOverlay(); renderPanel(); refit(true);
+  S.sel = null;
+  if (S.cmode === "half") { halfNext(); requestSnap(); }   // 손잡이를 지우면 자동 위치로 돌아온다
+  else refit(true);
+  drawOverlay(); renderPanel();
 }
 // 긴 선을 잘게 나눠 그린다 (화면 밖 꼭짓점 때문에 원근이 크게 걸려도 모양 유지)
 function segLine(g, H, [a, b], attrs) {
@@ -219,9 +246,8 @@ function courtDiagram() {
   });
   h += `<line x1="-.45" y1="${NET}" x2="${W_M + .45}" y2="${NET}" class="d-net"/>`;
   CATALOG.forEach((q, i) => {
-    if (!q.outer && !S.inner && !done(q.c)) return;
-    const pick = S.pick?.kind === "p" && S.pick.i === i;
-    h += `<g class="d-p ${done(q.c) ? "done" : ""} ${pick ? "pick" : ""}" data-p="${i}" tabindex="0" role="button" aria-label="${q.name}"><title>${q.name}</title><circle cx="${q.c[0]}" cy="${q.c[1]}" r="${q.outer ? .32 : .24}"/></g>`;
+    const pick = S.pick?.kind === "p" && S.pick.i === i;   // 교차점은 모두 항상 보임 (안쪽도)
+    h += `<g class="d-p ${done(q.c) ? "done" : ""} ${pick ? "pick" : ""}" data-p="${i}" tabindex="0" role="button" aria-label="${q.name}"><title>${q.name} · 영상에서 이 교차점을 한 번 클릭</title><circle cx="${q.c[0]}" cy="${q.c[1]}" r="${q.outer ? .28 : .21}" class="vis"/></g>`;
   });
   return h + "</svg>";
 }
@@ -248,22 +274,116 @@ function applyView() {
   svg.setAttribute("viewBox", `${-p.x} ${-p.y} ${W + 2 * p.x} ${H + 2 * p.y}`);
   $("#stage").style.aspectRatio = `${W + 2 * p.x}/${H + 2 * p.y}`;
 }
-// 자동 1차 코트: 이 프레임에서 서버가 코트 라인·선수 위치로 코트를 찾아 바깥 라인 4개(라인마다 2곳)·네트 기둥을 채운다
-async function autoCourt() {
+// 자동 1차 코트: 이 프레임에서 서버가 코트 라인·선수 위치로 코트를 찾는다. 서로 다른 후보를 최대 3개까지 받아 고르게 한다
+async function autoCourt(silent = false) {
   if (S.autoBusy) return;
-  if ((S.cpts.length || S.clines.length) && !confirm("지금 찍은 점·라인을 자동으로 찾은 코트로 바꿀까요?")) return;
-  S.autoBusy = true; renderPanel();
+  if (!silent && S.cmode !== "auto" && (S.cpts.length || S.clines.length) && !confirm("지금 찍은 점을 지우고 자동으로 찾은 코트로 바꿀까요?")) return;
+  pushHist();
+  S.cmode = "auto"; S.autoBusy = true; S.autoRes = null; S.pick = null; S.sel = null; S.guide = null;
+  S.cpts = []; S.clines = []; S.fit = null; fitSeq++; drawOverlay(); renderPanel();
   try {
     const r = await api(`/api/videos/${S.vid}/court/auto`, { method: "POST", json: { frame: S.frame } });
-    S.cpts = r.points.map(q => ({ court: [...q.court], px: [...q.px] }));
-    S.clines = r.lines.map(l => ({ line: l.line.map(q => [...q]), px: l.px.map(q => [...q]) }));
-    S.pick = null; S.sel = null; S.guide = null;
-    toast(r.sure ? "코트를 자동으로 찾았어요. 형광 라인이 실제 라인과 어긋난 곳만 점을 끌어 고치세요"
-      : "코트를 찾았지만 확실하지 않아요. 형광 라인이 실제 코트와 겹치는지 꼭 확인하고, 어긋나면 점을 끌어 고치세요", !r.sure);
-    applyView(); refit(true);
-  } catch (e) { toast(e.message, true); }
-  S.autoBusy = false; renderPanel();
+    S.autoRes = { sets: [{ points: r.points, lines: r.lines }, ...(r.alts || [])], idx: 0, sure: !!r.sure, frame: S.frame };
+    applyAuto(0);
+  } catch (e) { S.autoRes = { err: e.message, sets: [] }; S.cpts = []; S.clines = []; S.fit = null; drawOverlay(); }
+  S.autoBusy = false; renderPanel(); saveLocal();
 }
+function applyAuto(i) {
+  const st = S.autoRes?.sets?.[i]; if (!st) return;
+  S.autoRes.idx = i; S.cmode = "auto";
+  S.cpts = st.points.map(q => ({ court: [...q.court], px: [...q.px] }));
+  S.clines = st.lines.map(l => ({ line: l.line.map(q => [...q]), px: l.px.map(q => [...q]) }));
+  S.pick = null; S.sel = null; S.guide = null;
+  applyView(); refit(true);
+}
+
+/* ---------------- 반코트 찍기: 한쪽 반코트 교차점만 찍으면 반대편은 자동 (안 맞으면 반대편 모서리를 끌어서) ---------------- */
+const HALF_REC = 9;   // 앞 9개 = 차례로 안내하는 교차점 (넓게 퍼진 네 모서리 → 센터 → 엔드라인). 나머지는 도면에서 골라 찍기
+// 점 4개 중 어느 3개도 한 줄 위에 있지 않은 묶음이 있어야 코트가 정해진다 (한 라인 위 점만 많으면 안 됨)
+function generalPos(cs) {
+  const col = (a, b, c) => Math.abs((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])) < 1e-6, n = cs.length;
+  for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) for (let k = j + 1; k < n; k++) {
+    if (col(cs[i], cs[j], cs[k])) continue;
+    for (let l = k + 1; l < n; l++) if (!col(cs[i], cs[j], cs[l]) && !col(cs[i], cs[k], cs[l]) && !col(cs[j], cs[k], cs[l])) return true;
+  }
+  return false;
+}
+const halfReady = () => generalPos(halfClicked().map(q => q.court));
+function halfPts(h = S.half) {
+  const n = [[0, NET + SHORT], [W_M, NET + SHORT], [0, L_M - LONG_DBL], [W_M, L_M - LONG_DBL], [W_M / 2, NET + SHORT], [W_M / 2, L_M - LONG_DBL],
+    [0, L_M], [W_M, L_M], [W_M / 2, L_M],
+    [0.46, NET + SHORT], [W_M - 0.46, NET + SHORT], [0.46, L_M - LONG_DBL], [W_M - 0.46, L_M - LONG_DBL], [0.46, L_M], [W_M - 0.46, L_M], [0, NET], [W_M, NET]];
+  return h === "near" ? n : n.map(([x, y]) => [x, y === NET ? NET : L_M - y]);
+}
+const inHalf = (c, h = S.half) => h === "near" ? c[1] >= NET - 1e-6 : c[1] <= NET + 1e-6;
+const halfClicked = () => S.cpts.filter(q => !q.role && inHalf(q.court));
+const oppName = (h = S.half) => h === "near" ? "먼 쪽(네트 너머)" : "가까운 쪽(카메라 쪽)";
+const halfName = (h = S.half) => h === "near" ? "가까운 쪽(카메라 쪽)" : "먼 쪽(네트 너머)";
+const ckey = c => c[0].toFixed(2) + "," + c[1].toFixed(2);
+function halfNext() {
+  const done = c => S.cpts.some(q => sameC(q.court, c)), sk = new Set(S.hskip || []);
+  // 찍은 점으로 코트가 정해졌으면(4개 이상) 화면 밖으로 예상되는 교차점은 건너뛴다
+  const H = halfReady() ? curH() : null, W = S.meta?.width || 1, Hh = S.meta?.height || 1;
+  const off = c => { if (!H) return false; const q = mapS(H, c); return !q || q[0] < -8 || q[1] < -8 || q[0] > W + 8 || q[1] > Hh + 8; };
+  S.htgt = halfPts().slice(0, HALF_REC).find(c => !done(c) && !sk.has(ckey(c)) && !off(c)) || null;
+}
+function enterHalf(h = S.half) {
+  if (S.cmode === "half" && h !== S.half && halfClicked().length && !confirm(`${halfName(S.half)} 반코트에 찍은 점을 지우고 ${halfName(h)} 반코트로 바꿀까요?`)) return;
+  pushHist();
+  Object.assign(S, { cmode: "half", half: h, cpts: [], clines: [], fit: null, snap: null, sel: null, pick: null, guide: null, hskip: [] });
+  halfNext(); applyView(); drawOverlay(); renderPanel(); saveLocal();
+}
+function halfSkip() {
+  if (!S.htgt) return;
+  S.hskip = [...(S.hskip || []), ckey(S.htgt)]; S.htgtPinned = false;
+  halfNext(); drawOverlay(); renderPanel();
+}
+// 영상 클릭 = 지금 고른 교차점 놓기. 누른 채 끌면 그대로 미세 조정 (놓을 때 반대편 맞추기)
+function halfPlace(px, e) {
+  pushHist();
+  const c = S.htgt; S.htgtPinned = false; let i = S.cpts.findIndex(q => sameC(q.court, c));
+  if (i >= 0) S.cpts[i] = { court: [...c], px }; else { S.cpts.push({ court: [...c], px }); i = S.cpts.length - 1; }
+  S.sel = { kind: "p", i }; S.drag = { kind: "p", i };
+  if (e) try { svg.setPointerCapture(e.pointerId); } catch { }
+  halfNext();
+  showLoupe(px); drawOverlay(); renderPanel(); refit();
+}
+let snapSeq = 0, snapT;
+async function requestSnap() {
+  if (S.cmode !== "half") return;
+  const pts = halfClicked();
+  const keepSel = S.sel?.kind === "p" ? S.cpts[S.sel.i] : null;
+  const reSel = () => { S.sel = keepSel && S.cpts.includes(keepSel) ? { kind: "p", i: S.cpts.indexOf(keepSel) } : null; };
+  if (pts.length < 4 || !halfReady()) { S.cpts = S.cpts.filter(q => q.role !== "auto"); S.snap = null; reSel(); refit(true); return; }
+  const seq = ++snapSeq; S.snapBusy = true; renderPanel();
+  let r = null;
+  try {
+    r = await api(`/api/videos/${S.vid}/court/half`, { method: "POST", json: { frame: S.frame, half: S.half, points: pts.map(q => ({ court: q.court, px: q.px })) } });
+  } catch (e) { r = { error: e.message, handles: [] }; }
+  if (seq !== snapSeq || S.cmode !== "half") return;
+  S.snapBusy = false;
+  if (S.drag) { renderPanel(); return; }   // 끄는 중이면 놓을 때 다시
+  if (r.error) {   // 서버에서 못 맞추면 찍은 점만으로 구한 코트의 모서리를 손잡이로
+    const H = curH(); r.handles = H ? (S.half === "near" ? [[0, 0], [W_M, 0]] : [[0, L_M], [W_M, L_M]]).map(c => ({ court: c, px: mapS(H, c) })).filter(q => q.px) : [];
+  }
+  S.snap = r;
+  S.cpts = S.cpts.filter(q => q.role !== "auto");
+  for (const hd of r.handles) if (!S.cpts.some(q => sameC(q.court, hd.court))) S.cpts.push({ court: [...hd.court], px: hd.px.map(v => Math.round(v * 10) / 10), role: "auto" });
+  reSel(); applyView(); refit(true);
+}
+// 되돌리기 (Ctrl+Z): 점을 놓기·끌기·지우기 전 상태를 쌓아 둔다
+function pushHist() {
+  S.hist = [...(S.hist || []).slice(-40), JSON.stringify({ cpts: S.cpts, clines: S.clines, cmode: S.cmode, half: S.half, hskip: S.hskip, autoIdx: S.autoRes?.idx })];
+}
+function undo() {
+  const h = S.hist?.pop(); if (!h) { toast("되돌릴 게 없어요"); return; }
+  const o = JSON.parse(h);
+  Object.assign(S, { cpts: o.cpts, clines: o.clines, cmode: o.cmode, half: o.half, hskip: o.hskip || [], sel: null, pick: null, drag: null });
+  if (S.autoRes && o.autoIdx != null) S.autoRes.idx = o.autoIdx;
+  if (S.cmode === "half") { halfNext(); requestSnap(); } else refit(true);
+  applyView(); drawOverlay(); renderPanel();
+}
+const isPicking = () => !!(S.pick || (S.cmode === "half" && S.htgt));
 async function loadLabCourt() {
   try {
     const c = (await api(`/api/lab/${S.vid}`)).config;
@@ -277,7 +397,7 @@ async function loadLabCourt() {
 /* ---------------- 상태 저장 (새로고침해도 이어서) ---------------- */
 function saveLocal() {
   if (!S.vid) return;
-  const keep = { ts: Date.now() / 1000, frame: S.frame, corners: S.corners, cpts: S.cpts, clines: S.clines, wide: S.wide, inner: S.inner, assign: S.assign, people: S.people, detFrame: S.detFrame, teams: S.teams, pnames: S.pnames, fmt: S.fmt, showLines: S.showLines, showPose: S.showPose };
+  const keep = { ts: Date.now() / 1000, frame: S.frame, corners: S.corners, cpts: S.cpts, clines: S.clines, wide: S.wide, inner: S.inner, cmode: S.cmode, half: S.half, assign: S.assign, people: S.people, detFrame: S.detFrame, teams: S.teams, pnames: S.pnames, fmt: S.fmt, showLines: S.showLines, showPose: S.showPose };
   localStorage.setItem("ss:" + S.vid, JSON.stringify(keep));
 }
 function loadLocal(vid) { try { return JSON.parse(localStorage.getItem("ss:" + vid) || "null"); } catch { return null; } }
@@ -334,6 +454,10 @@ function go(step) {
   if (step === 4 && S.detFrame >= 0) S.frame = S.detFrame;   // 경기 설정 화면도 선수를 고른 장면으로 (박스가 맞게)
   if (step === 7 && S.step !== 7) { S.move = null; S.hl = null; }   // 점수를 고쳤을 수 있으니 움직임·하이라이트 후보는 다시   // 점수를 고쳤을 수 있으니 움직임(랠리 득점 팀)은 다시 받기
   S.step = step; setHash(); saveLocal();
+  if (step === 2) {   // 코트 지정: 아무것도 없으면 자동으로 먼저 찾아 본다
+    if (S.cmode === "half") halfNext();
+    if (S.cmode === "auto" && !S.cpts.length && !S.clines.length && !S.autoRes && !S.autoBusy) setTimeout(() => autoCourt(true), 0);
+  }
   if (S.vid) applyTeamColors(colorSetup());
   if (S.vid) api(`/api/videos/${S.vid}/meta`, { method: "PATCH", json: { step } }).catch(() => { });
   render();
@@ -437,7 +561,7 @@ async function openVideo(id, step) {
   try {
     const meta = await api(`/api/videos/${id}`);
     Object.assign(S, { vid: id, meta, man: null, mSel: -1, mode: null, suggest: null, result: null, review: null, people: [], detFrame: -1, assign: {}, pnames: {}, move: null, hl: null, hlJob: null, job: null, renderJob: null, selEvent: null,
-      cpts: [], clines: [], pick: null, sel: null, drag: null, fit: null });
+      cpts: [], clines: [], pick: null, sel: null, drag: null, fit: null, autoRes: null, snap: null, hist: [], hskip: [], htgt: null });
     S.config = meta.config || null;
     const loc = loadLocal(id);
     const W = meta.width, H = meta.height;
@@ -473,6 +597,9 @@ async function openVideo(id, step) {
       if (loc.cpts) { S.cpts = loc.cpts; S.clines = loc.clines || []; }
       else if (loc.corners && !S.cpts.length) S.cpts = COURT.map((cc, i) => ({ court: [...cc], px: loc.corners[i] }));   // 예전 꼭짓점 작업 이어받기
     }
+    S.half = loc?.half === "far" ? "far" : "near";
+    S.cmode = (locCourt && loc.cmode) || (S.cpts.length || S.clines.length ? "free" : "auto");
+    if (S.cmode === "half") halfNext();
     refit(true);
     if (meta.has_result) { try { S.result = await api(`/api/videos/${id}/result`); } catch { } }
     applyTeamColors(colorSetup());
@@ -569,7 +696,9 @@ function bindStage() {
   }
   const rpx = p => [Math.round(p.x * 10) / 10, Math.round(p.y * 10) / 10];
   svg.addEventListener("pointerdown", e => {   // 도면에서 고른 상태면 영상 클릭 = 찍기 (점은 한 번, 라인은 Esc까지 계속)
-    if (S.step !== 2 || !S.pick) return;
+    if (S.step !== 2) return;
+    if (S.cmode === "half" && S.htgt && !S.pick) { e.preventDefault(); halfPlace(rpx(svgPoint(e)), e); return; }
+    if (!S.pick) return;
     placeCourt(rpx(svgPoint(e)));
   });
   svg.addEventListener("pointermove", e => {
@@ -579,19 +708,28 @@ function bindStage() {
       const px = rpx(p);
       if (S.drag.kind === "p") S.cpts[S.drag.i].px = px; else S.clines[S.drag.i].px[S.drag.j] = px;
       drawOverlay(); showLoupe(px); refit();
-    } else if (S.pick) showLoupe([p.x, p.y]);
+    } else if (isPicking()) showLoupe([p.x, p.y]);
   });
   svg.addEventListener("pointerleave", () => { if (!S.drag) $("#loupe").classList.add("hidden"); });
-  const end = () => { if (!S.drag) return; S.drag = null; $("#loupe").classList.add("hidden"); drawOverlay(); renderPanel(); saveLocal(); };
+  const end = () => {
+    if (!S.drag) return;
+    const d = S.drag, moved = d.kind === "p" ? S.cpts[d.i] : null; S.drag = null;
+    if (!isPicking()) $("#loupe").classList.add("hidden");
+    if (S.cmode === "half" && moved && !moved.role) requestSnap(); else refit(true);
+    drawOverlay(); renderPanel(); saveLocal();
+  };
   svg.addEventListener("pointerup", end); svg.addEventListener("pointercancel", end);
 }
 function svgPoint(evt) { const p = svg.createSVGPoint(); p.x = evt.clientX; p.y = evt.clientY; return p.matrixTransform(svg.getScreenCTM().inverse()); }
 const U = () => S.meta.width / 1600; // 화면 단위 배율
+// 화면 밖 여백을 켜면 화면 전체가 줄어든다 → 확대경 · 표시 크기를 그만큼 키워 화면에서 같은 크기 · 같은 확대로
+const viewScale = () => { const p = stagePad(); return (S.meta.width + 2 * p.x) / S.meta.width; };
 
 function showLoupe([px, py]) {
-  const u = U(), Z = 3, R = 80 * u;
-  let lx = px, ly = py - 140 * u; if (ly < R + 6) ly = py + 140 * u;
-  lx = clamp(lx, R + 4, S.meta.width - R - 4);
+  const vs = viewScale(), u = U() * vs, Z = 3 * vs, R = 80 * u, pad = stagePad();
+  const x0 = -pad.x, y0 = -pad.y, x1 = S.meta.width + pad.x;   // 여백까지 포함한 보이는 범위
+  let lx = px, ly = py - 140 * u; if (ly < y0 + R + 6) ly = py + 140 * u;
+  lx = clamp(lx, x0 + R + 4, x1 - R - 4);
   $("#loupe").classList.remove("hidden");
   for (const id of ["loupeBg", "loupeRing"]) { const c = $("#" + id); c.setAttribute("cx", lx); c.setAttribute("cy", ly); c.setAttribute("r", R); }
   $("#loupeRing").setAttribute("stroke-width", 4 * u);
@@ -605,7 +743,7 @@ function drawOverlay() {
   const g = $("#overlay"); if (!g) return; g.innerHTML = "";
   const u = U();
   const stat = el("g", { id: "overlayStatic" }, g);
-  if (S.step === 2) { drawCourtStep(g, stat, u); return; }
+  if (S.step === 2) { drawCourtStep(g, stat, u * viewScale()); return; }
   if (S.step === 3 || S.step === 4) {   // 경기 설정도 선수 선택 화면 그대로 (코트 선 · 네트)
     const ok = convex(S.corners);
     if (ok) {
@@ -621,13 +759,35 @@ function drawOverlay() {
   }
 }
 
+// 반코트 h 안의 코트 라인 조각들 (세로 라인은 네트에서 자름)
+function halfLines(h) {
+  const [y0, y1] = h === "near" ? [NET, L_M] : [0, NET], out = [];
+  for (const [a, b] of courtLines()) {
+    const lo = Math.max(y0, Math.min(a[1], b[1])), hi = Math.min(y1, Math.max(a[1], b[1]));
+    if (a[1] === b[1]) { if (a[1] >= y0 - 1e-6 && a[1] <= y1 + 1e-6) out.push([a, b]); }
+    else if (hi - lo > 1e-6) out.push([[a[0], lo], [b[0], hi]]);
+  }
+  return out;
+}
 // 코트 단계: 맞춘 코트 라인 + 찍은 점(연두 원 · 계산 위치까지 오차 선) + 라인 위 점(하늘색 네모)
+// 반코트 모드: 찍은 반코트 = 연두, 반대편 = 주황(확인할 곳) + 주황 손잡이(끌어서 맞추기) + 다음에 찍을 곳 예상 위치
 function drawCourtStep(g, stat, u) {
-  const H = curH(), W = S.meta.width, Hh = S.meta.height;
-  if (S.wide) el("rect", { x: 0, y: 0, width: W, height: Hh, class: "frame-edge", "stroke-width": 3 * u }, stat);
+  const H = curH(), W = S.meta.width, Hh = S.meta.height, half = S.cmode === "half";
+  if (S.wide || wideNeeded()) el("rect", { x: 0, y: 0, width: W, height: Hh, class: "frame-edge", "stroke-width": 3 * u }, stat);
   if (H && S.showLines) {
-    for (const ln of courtLines()) segLine(stat, H, ln, { class: "preview-line", "stroke-width": 2.2 * u });
+    if (half) {
+      for (const ln of halfLines(S.half)) segLine(stat, H, ln, { class: "preview-line", "stroke-width": 2.2 * u });
+      for (const ln of halfLines(S.half === "near" ? "far" : "near")) segLine(stat, H, ln, { class: "opp-line", "stroke-width": 2.6 * u });
+    } else for (const ln of courtLines()) segLine(stat, H, ln, { class: "preview-line", "stroke-width": 2.2 * u });
     segLine(stat, H, [[0, NET], [W_M, NET]], { class: "net-line", "stroke-width": 3 * u });
+  }
+  if (half && H && S.htgt) {   // 다음에 찍을 교차점의 예상 위치 (점선 원)
+    const q = mapS(H, S.htgt);
+    if (q && q[0] > -W && q[0] < 2 * W && q[1] > -Hh && q[1] < 2 * Hh) {
+      const gh = el("g", { class: "ghost-pt" }, g);
+      el("circle", { cx: q[0], cy: q[1], r: 18 * u, "stroke-width": 2.5 * u, "stroke-dasharray": `${6 * u} ${5 * u}` }, gh);
+      const t = el("text", { x: q[0] + 24 * u, y: q[1] + 7 * u, "font-size": 19 * u }, gh); t.textContent = "다음 점 · 이쯤?";
+    }
   }
   const gl = goodLines();
   S.clines.forEach((ln, li) => {
@@ -635,26 +795,43 @@ function drawCourtStep(g, stat, u) {
     if (H) segLine(g, H, ln.line, { class: "cl-fit" + (on ? " on" : ""), "stroke-width": (on ? 5 : 3) * u });
     ln.px.forEach((q, j) => {
       const m = el("g", { class: "lpm" + (S.sel?.kind === "l" && S.sel.i === li && S.sel.j === j ? " sel" : "") }, g);
-      el("rect", { x: q[0] - 9 * u, y: q[1] - 9 * u, width: 18 * u, height: 18 * u, rx: 3 * u, "stroke-width": 3 * u }, m);
-      m.addEventListener("pointerdown", e => { e.stopPropagation(); S.drag = { kind: "l", i: li, j }; S.sel = { kind: "l", i: li, j }; svg.setPointerCapture(e.pointerId); showLoupe(q); drawOverlay(); renderPanel(); });
+      el("rect", { x: q[0] - 11 * u, y: q[1] - 11 * u, width: 22 * u, height: 22 * u, rx: 4 * u, "stroke-width": 3 * u }, m);
+      m.addEventListener("pointerdown", e => { e.stopPropagation(); pushHist(); S.drag = { kind: "l", i: li, j }; S.sel = { kind: "l", i: li, j }; svg.setPointerCapture(e.pointerId); showLoupe(q); drawOverlay(); renderPanel(); });
     });
     const q = ln.px[ln.px.length - 1];
-    if (q) {
+    if (q && S.cmode === "free") {
       const er = S.fit?.line_errors?.[gl.indexOf(ln)];
       const t = el("text", { x: q[0] + 14 * u, y: q[1] + 26 * u, "font-size": 20 * u, class: "lbl-l" }, g);
       t.textContent = `L${li + 1}${er != null ? ` · ${er.toFixed(1)}px` : ln.px.length < 2 ? " · 1곳 더" : ""}`;
     }
   });
   S.cpts.forEach((p, i) => {
-    const m = el("g", { class: "ptm" + (S.sel?.kind === "p" && S.sel.i === i ? " sel" : "") }, g);
+    const sel = S.sel?.kind === "p" && S.sel.i === i, er = S.fit?.errors?.[i];
+    const m = el("g", { class: (p.role ? "hnd" + (p.role === "adj" ? " adj" : "") : "ptm") + (sel ? " sel" : "") }, g);
     const q = H && mapS(H, p.court);
-    if (q) el("line", { x1: p.px[0], y1: p.px[1], x2: q[0], y2: q[1], "stroke-width": 2 * u }, m);
-    el("circle", { cx: p.px[0], cy: p.px[1], r: 11 * u, "stroke-width": 3 * u }, m);
-    const er = S.fit?.errors?.[i];
-    const t = el("text", { x: p.px[0] + 15 * u, y: p.px[1] - 12 * u, "font-size": 20 * u }, m); t.textContent = `${i + 1}${er != null ? ` · ${er.toFixed(1)}px` : ""}`;
-    m.addEventListener("pointerdown", e => { e.stopPropagation(); S.drag = { kind: "p", i }; S.sel = { kind: "p", i }; svg.setPointerCapture(e.pointerId); showLoupe(p.px); drawOverlay(); renderPanel(); });
+    if (q && !p.role) el("line", { x1: p.px[0], y1: p.px[1], x2: q[0], y2: q[1], "stroke-width": 2 * u }, m);
+    el("circle", { cx: p.px[0], cy: p.px[1], r: (p.role ? 34 : 16) * u, class: "grab" }, m);   // 잡기 쉬운 넓은 투명 영역
+    if (p.role) {   // 반대편 손잡이: 마름모
+      const r = 20 * u;
+      el("path", { d: `M${p.px[0]},${p.px[1] - r}L${p.px[0] + r},${p.px[1]}L${p.px[0]},${p.px[1] + r}L${p.px[0] - r},${p.px[1]}Z`, "stroke-width": 3 * u }, m);
+      el("circle", { cx: p.px[0], cy: p.px[1], r: 2.5 * u, class: "dot" }, m);
+      const t = el("text", { x: p.px[0] + 26 * u, y: p.px[1] - 16 * u, "font-size": 24 * u }, m);
+      t.textContent = p.role === "adj" ? "고친 모서리" : "끌어서 맞추기";
+    } else {
+      el("circle", { cx: p.px[0], cy: p.px[1], r: 12 * u, "stroke-width": 3 * u }, m);
+      el("circle", { cx: p.px[0], cy: p.px[1], r: 2.2 * u, class: "dot" }, m);
+      const t = el("text", { x: p.px[0] + 16 * u, y: p.px[1] - 13 * u, "font-size": 20 * u }, m);
+      t.textContent = half || S.cmode === "auto" ? (er != null && er > 10 ? `${er.toFixed(0)}px 어긋남` : "") : `${i + 1}${er != null ? ` · ${er.toFixed(1)}px` : ""}`;
+      if (S.cmode !== "free" && er > 10) t.classList.add("bad");
+    }
+    m.addEventListener("pointerdown", e => {
+      e.stopPropagation(); pushHist();
+      if (p.role === "auto") p.role = "adj";
+      S.drag = { kind: "p", i }; S.sel = { kind: "p", i }; svg.setPointerCapture(e.pointerId); showLoupe(p.px); drawOverlay(); renderPanel();
+    });
   });
-  $("#stage")?.classList.toggle("picking", !!S.pick);
+  $("#stage")?.classList.toggle("picking", isPicking());
+  if (!isPicking() && !S.drag) $("#loupe")?.classList.add("hidden");
 }
 // 같은 팀 두 선수를 색으로 구분 (선수A = 진한 색 · 선수B = 밝은 색). 순서 = 고른 순서 = 이름 칸 순서
 const PLAYER_COLORS = { A: ["#1f5eff", "#36c5ff"], B: ["#e5302a", "#ff8f3a"] };
@@ -901,12 +1078,122 @@ async function pubPickDone() {
     const teams = {};
     for (const t of ["A", "B"]) { const ids = Object.keys(S.assign).filter(k => S.assign[k] === t && box(k)); teams[t] = { name: S.teams[t].name, bboxes: ids.map(box), players: ids.map(k => S.pnames?.[k] || "") }; }
     const officials = Object.keys(S.assign).filter(k => S.assign[k] === "R").map(box).filter(Boolean);
-    await api(`/api/videos/${S.vid}/config`, { method: "PUT", json: { ref_frame: S.detFrame >= 0 ? S.detFrame : S.frame, corners: S.corners, points: S.cpts, lines: goodLines(), teams, officials, match: { mode: S.fmt.mode } } });
+    await api(`/api/videos/${S.vid}/config`, { method: "PUT", json: { ref_frame: S.detFrame >= 0 ? S.detFrame : S.frame, corners: S.corners, points: fitPts(), lines: goodLines(), teams, officials, match: { mode: S.fmt.mode } } });
     S.trackJob = await api(`/api/videos/${S.vid}/track`, { method: "POST" });
     S.pubPick = false; S.players = null; S.pub.exclude = [];
     toast("선수 추적을 시작했어요. 끝나면 얼굴을 보일 선수를 고를 수 있어요");
     goM(4);
   } catch (e) { toast(e.message, true); btn.disabled = false; btn.textContent = "선수 지정 완료 · 선수 추적 시작"; }
+}
+/* ---------------- 코트 지정 패널: ① 자동 찾기 → ② 반코트 찍기 → ③ 반대편 확인 ---------------- */
+function courtFlow() {
+  const hasH = S.cpts.some(q => q.role), st = S.cmode === "auto" ? 1 : hasH ? 3 : 2;
+  const li = (k, t) => `<li class="${st === k ? "on" : st > k ? "done" : ""} ${S.cmode === "half" && k === 1 ? "skip" : ""}"><b>${st > k && !(S.cmode === "half" && k === 1) ? "✓" : k}</b>${t}</li>`;
+  return `<ol class="cflow">${li(1, "자동 찾기")}${li(2, "반코트 찍기")}${li(3, "반대편 확인")}</ol>`;
+}
+function courtNextBtn(label = "네, 맞아요 · 다음: 선수 선택") {
+  const ok = courtOk(), m = sidesMissing();
+  const why = ok ? "" : S.fit?.error ? S.fit.error : !S.fit ? "코트가 아직 정해지지 않았어요"
+    : m.length ? `${m.map(x => x.nm).join(", ")}이(가) 안 정해졌어요` : S.fit.mean_err > 12 ? "점끼리 잘 안 맞아요 (어긋난 점을 끌어서 고쳐 주세요)" : "";
+  return `<button class="cta" id="next" ${ok ? "" : "disabled"}>${label}</button>${why ? `<p class="next-why">${esc(why)}</p>` : ""}`;
+}
+function viewOpts() {
+  return `<details class="vopts"><summary>보기 설정</summary>
+    <div class="toggle-row">화면 밖 여백<div class="seg wide-seg" id="wideSeg">${["끔", "조금", "넓게", "아주 넓게"].map((x, i) => `<button data-v="${i}" class="${(+S.wide || 0) === i ? "on" : ""}">${x}</button>`).join("")}</div></div>
+    <div class="toggle-row">코트 라인 보이기<button class="switch ${S.showLines ? "on" : ""}" id="lineSw" role="switch" aria-checked="${S.showLines}" aria-label="코트 라인 보이기"></button></div></details>`;
+}
+function bindViewOpts() {
+  $$("#wideSeg button").forEach(b => b.onclick = () => {
+    const v = +b.dataset.v;
+    if (v < wideNeeded()) { toast("점이 화면 밖에 있어 더 줄일 수 없어요", true); return; }
+    S.wide = v; applyView(); drawOverlay(); renderPanel(); saveLocal();
+  });
+  $("#lineSw").onclick = () => { S.showLines = !S.showLines; drawOverlay(); renderPanel(); saveLocal(); };
+}
+// 반코트 도면: 그 반코트의 교차점만. 지금 찍을 곳이 깜빡이고, 눌러서 다른 점을 고를 수 있다
+function halfDiagram() {
+  const near = S.half === "near", y0 = near ? NET : 0, y1 = near ? L_M : NET, m = .8;
+  const done = c => S.cpts.some(q => !q.role && sameC(q.court, c)), sk = new Set(S.hskip || []);
+  let h = `<svg class="diag hdiag" id="hdiag" viewBox="${-m} ${y0 - 1.05} ${W_M + 2 * m} ${y1 - y0 + 2.1}" role="group" aria-label="${halfName()} 반코트 도면">
+    <rect x="0" y="${y0}" width="${W_M}" height="${y1 - y0}" class="d-court"/>
+    <text x="${W_M / 2}" y="${y0 - .45}" class="d-side">${near ? "네트" : "네트 너머 끝"}</text><text x="${W_M / 2}" y="${y1 + .8}" class="d-side">${near ? "카메라 쪽" : "네트"}</text>`;
+  for (const [[x1, ya], [x2, yb]] of halfLines(S.half)) h += `<line x1="${x1}" y1="${ya}" x2="${x2}" y2="${yb}" class="d-hl"/>`;
+  h += `<line x1="-.45" y1="${NET}" x2="${W_M + .45}" y2="${NET}" class="d-net"/>`;
+  halfPts().forEach((c, k) => {
+    const cls = [done(c) ? "done" : "", S.htgt && sameC(S.htgt, c) ? "pick" : "", sk.has(ckey(c)) && !done(c) ? "skip" : "", k >= HALF_REC ? "opt" : ""].join(" ");
+    const r = k >= HALF_REC ? .2 : .3, nm = cName(c);
+    h += `<g class="d-p ${cls}" data-h="${k}" tabindex="0" role="button" aria-label="${nm}"><title>${nm}${done(c) ? " · 찍음 (누르면 다시 찍기)" : ""}</title>
+      <circle cx="${c[0]}" cy="${c[1]}" r=".55" class="hit"/><circle cx="${c[0]}" cy="${c[1]}" r="${r}" class="vis"/></g>`;
+  });
+  return h + "</svg>";
+}
+function courtPanel(P, chip) {
+  const n = halfClicked().length, f = S.fit;
+  // 새로고침 뒤: 자동 결과(후보)는 없지만 그때 고른 코트 점·라인은 남아 있다
+  const ar = S.autoRes || (S.cmode === "auto" && (S.cpts.length || S.clines.length) ? { sets: [{}], idx: 0, restored: true } : null);
+  chip.innerHTML = `<span class="dot" style="background:var(--accent)"></span>${S.cmode === "auto" ? "자동 코트 확인" : S.htgt ? "영상에서 찍는 중" : "반코트 찍기"}`;
+  let h = `<h2>코트 지정</h2>${courtFlow()}`;
+  if (S.cmode === "auto") {
+    if (S.autoBusy) h += `<div class="ask busy"><span class="spin-s" aria-hidden="true"></span><div><b>코트를 자동으로 찾는 중이에요</b><span>몇 초 걸려요</span></div></div>`;
+    else if (!ar || ar.err || !ar.sets.length) {
+      h += `<div class="ask warn"><div><b>${ar?.err ? "자동으로 찾지 못했어요" : "자동으로 코트를 찾아볼까요?"}</b><span>${ar?.err ? esc(ar.err.replace(/\. 직접 찍어 주세요$/, "")) + ". 반코트를 직접 찍어 주세요." : "이 장면에서 코트 라인을 찾아요."}</span></div></div>
+        <button class="cta" id="toHalf">반코트 직접 찍기 · 교차점 4번 클릭부터</button>
+        <button class="cta ghost" id="autoRun">${ar?.err ? "자동으로 다시 찾기" : "자동으로 찾기"}</button>`;
+    } else {
+      const stale = !ar.restored && ar.frame != null && ar.frame !== S.frame;
+      if (ar.sets.length > 1) h += `<div class="cands"><span class="lbl">후보</span><div class="seg">${ar.sets.map((_, i) => `<button data-c="${i}" class="${ar.idx === i ? "on" : ""}">${i + 1}${i === 0 ? " · 추천" : ""}</button>`).join("")}</div></div>
+        <p class="hint-s">라인이 어긋나 보이면 다른 후보를 눌러 비교해 보세요</p>`;
+      h += `<div class="ask ${ar.sure || ar.restored ? "" : "warn"}"><div><b>연두 라인이 영상의 코트 라인과 겹치나요?</b>
+        <span>${ar.restored ? "앞서 자동으로 찾은 코트예요." : ar.idx > 0 ? `${ar.idx + 1}번 후보예요.` : ar.sure ? "자동 검사로는 잘 맞아요." : "자동 검사로는 확실하지 않아요."} 네트 앞뒤 양쪽 반코트를 모두 확인해 주세요.</span></div></div>
+        ${stale ? `<p class="next-why">장면을 바꿨어요. <button class="link-btn" id="autoRun">이 장면에서 다시 찾기</button></p>` : ""}
+        ${courtNextBtn()}
+        <button class="cta ghost" id="toHalf">아니요 · 반코트를 직접 찍을게요</button>
+        <p class="hint-s">조금만 어긋나면 영상의 네모 손잡이를 끌어서 고쳐도 돼요</p>`;
+    }
+  } else {   // half
+    const tg = S.htgt, again = tg && S.cpts.some(q => !q.role && sameC(q.court, tg));
+    h += `<div class="seg half-seg" id="halfSeg"><button data-h="near" class="${S.half === "near" ? "on" : ""}">가까운 쪽 반코트</button><button data-h="far" class="${S.half === "far" ? "on" : ""}">먼 쪽 반코트</button></div>
+      <p class="hint-s">카메라에 가까운 쪽이 크게 보여 찍기 쉬워요. 가까운 쪽이 화면 아래로 잘렸으면 먼 쪽을 고르세요</p>
+      <div class="half-pick">${halfDiagram()}
+        <div class="tgt">${tg ? `<span class="lbl">${again ? "다시 찍을 곳" : "지금 찍을 곳"}</span><b class="tgt-nm">${esc(cName(tg))}</b>
+            <span class="tgt-how">영상에서 이 교차점을 클릭하세요. <b>누른 채 끌면</b> 확대경을 보며 맞출 수 있어요. 화면 밖이거나 가려졌으면 건너뛰세요</span>
+            <button class="icon-btn sm" id="hSkip">안 보여요 · 건너뛰기 <kbd>S</kbd></button>`
+          : n >= 4 && halfReady() ? `<span class="lbl">다 찍었어요</span><b class="tgt-nm">${n}개</b><span class="tgt-how">더 찍으려면 도면에서 점을 누르세요. 찍은 점은 영상에서 끌어 고쳐요</span>`
+          : `<span class="lbl">점을 고르세요</span><span class="tgt-how">안내한 점이 안 보이면, 도면에서 영상에 보이는 다른 교차점(작은 점)을 눌러 고르세요</span>`}</div></div>
+      <div class="hprog"><div class="bar"><i style="width:${Math.min(n / 6, 1) * 100}%"></i></div>
+        <span>${n}개 찍음 · ${n < 4 ? `${4 - n}개 더 찍으면 코트 전체가 그려져요` : !halfReady() ? "한 줄 위 점이 많아요. 다른 줄의 점을 찍어 주세요" : n < 6 ? "6개 이상이면 더 정확해요" : "충분해요"}</span></div>`;
+    if (n >= 4 && halfReady()) {
+      const sn = S.snap, camBad = sn && !sn.error && sn.cam_ok === false;
+      h += S.snapBusy ? `<p class="snap-st"><span class="spin-s" aria-hidden="true"></span>${oppName()} 라인을 영상에 맞추는 중…</p>`
+        : sn?.snapped ? `<p class="snap-st ok"><i>✓</i>${oppName()} 반코트를 영상의 라인에 자동으로 맞췄어요</p>`
+        : sn && !camBad ? `<p class="snap-st"><i>i</i>${oppName()} 라인을 영상에서 또렷이 찾지 못해, 찍은 점으로만 그렸어요</p>` : "";
+      if (camBad) h += `<p class="snap-st bad"><i>!</i>찍은 점끼리 잘 안 맞아요. 이름과 다른 교차점을 찍었는지 확인해 주세요</p>`;
+      const wm = worstMsg(f, 10); if (wm) h += `<p class="snap-st bad">${wm}</p>`;
+      h += `<div class="ask opp"><div><b>주황 라인(${oppName()})도 영상의 코트 라인과 겹치나요?</b>
+        <span>어긋나면 영상의 <b class="o">◆ 주황 손잡이</b>를 실제 모서리로 끌어 주세요. 끌면 찍은 점과 함께 다시 맞춰요</span></div></div>
+        ${courtNextBtn()}`;
+    }
+  }
+  const canAuto = S.autoRes?.sets?.length && S.cmode === "half";
+  h += `<div class="btn-row"><button class="icon-btn sm" id="undo" ${S.hist?.length ? "" : "disabled"} title="Ctrl+Z">되돌리기</button>
+      ${S.cmode === "half" ? `<button class="icon-btn sm" id="${canAuto ? "toAuto" : "autoRun"}">${canAuto ? "자동 결과 보기" : "자동으로 찾기"}</button>` : ""}
+      <button class="icon-btn sm" id="toFree" title="점·라인을 하나씩 직접 지정 (라벨 코트 불러오기 포함)">고급</button></div>
+    ${viewOpts()}`;
+  P.innerHTML = h;
+  $$(".cands button", P).forEach(b => b.onclick = () => { pushHist(); applyAuto(+b.dataset.c); renderPanel(); saveLocal(); });
+  $("#autoRun") && ($("#autoRun").onclick = () => autoCourt(true));
+  $("#toHalf") && ($("#toHalf").onclick = () => enterHalf(S.half || "near"));
+  $("#toAuto") && ($("#toAuto").onclick = () => { pushHist(); applyAuto(S.autoRes.idx || 0); renderPanel(); saveLocal(); });
+  $("#toFree").onclick = () => { S.cmode = "free"; S.cpts.forEach(q => { if (q.role) { q.w = q.w ?? (q.role === "adj" ? 3 : 1); delete q.role; } }); S.htgt = null; drawOverlay(); renderPanel(); saveLocal(); };
+  $("#undo").onclick = undo;
+  $("#hSkip") && ($("#hSkip").onclick = halfSkip);
+  $$("#halfSeg button").forEach(b => b.onclick = () => { if (b.dataset.h !== S.half || S.cmode !== "half") enterHalf(b.dataset.h); });
+  $$("#hdiag [data-h]").forEach(g => {
+    const pick = () => { const c = halfPts()[+g.dataset.h]; S.hskip = (S.hskip || []).filter(k => k !== ckey(c)); S.htgt = c; S.htgtPinned = true; S.sel = null; drawOverlay(); renderPanel(); };
+    g.onclick = pick; g.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(); } };
+  });
+  $("#next") && ($("#next").onclick = () => { S.pick = null; S.guide = null; S.htgt = null; S.detFrame = -1; go(3); });
+  bindViewOpts();
 }
 function renderPanel0() {
   const P = $("#panel"), chip = $("#modeChip"); if (!P) return;
@@ -921,6 +1208,7 @@ function renderPanel0() {
       <button class="cta" id="next">이 프레임으로 · 코트 지정</button>`;
     $("#next").onclick = () => { S.people = []; S.detFrame = -1; go(2); };
   }
+  else if (S.step === 2 && S.cmode !== "free") courtPanel(P, chip);
   else if (S.step === 2) {
     const f = S.fit, eq = eqCount(), ok = courtOk(), gl = goodLines();
     chip.innerHTML = `<span class="dot" style="background:${S.pick ? (S.pick.kind === "p" ? "var(--accent)" : "#4fe3ff") : "var(--accent)"}"></span>${S.pick ? "영상에서 찍는 중" : "코트 지정 모드"}`;
@@ -929,37 +1217,38 @@ function renderPanel0() {
         <span class="gbtns"><button class="icon-btn sm" id="gSkip">건너뛰기</button><button class="icon-btn sm" id="gStop">그만</button></span>`
       : S.pick?.kind === "p" ? `<b>${CATALOG[S.pick.i].name}</b> · 영상에서 이 자리를 클릭하세요 <kbd>Esc</kbd> 취소`
       : S.pick?.kind === "l" ? `<b>${LINE_CATALOG[S.pick.i].name}</b> · 영상에서 이 라인 위를 클릭하세요. 서로 멀리 2곳 이상 · 다 찍었으면 <kbd>Esc</kbd>`
-      : eq < 8 ? "<b>자동으로 1차 코트 찾기</b>로 먼저 맞춘 뒤 어긋난 곳만 고치거나, <b>순서대로 찍기</b>를 누르면 네트 기둥 2개 → 바깥 라인 네 면을 차례로 안내해요. 꼭짓점은 화면 밖이어도 괜찮아요"
+      : eq < 8 ? "<b>순서대로 찍기</b>를 누르면 라인이 만나는 <b>교차점</b>을 하나씩 안내해요. 영상에서 또렷이 보이는 교차점만 찍고, 안 보이는 건 건너뛰세요. 넓게 퍼진 교차점 5~6개면 충분해요"
       : f?.error ? `<span class="bad-t">${esc(f.error)}</span>`
-      : f && f.spare < 2 ? "점이나 라인을 하나 더 찍으면 잘못 찍은 걸 오차로 알아챌 수 있어요"
-      : "오차가 큰 점·라인은 끌어서 옮기거나 지우세요";
+      : f && f.spare < 2 ? "교차점을 하나 더 찍으면 잘못 찍은 걸 오차로 알아챌 수 있어요"
+      : worstMsg(f) || "오차가 큰 점·라인은 끌어서 옮기거나 지우세요";
     const errCls = e => e != null && e > 8 ? "bad-t" : "";
     const items = S.cpts.map((q, i) => { const e = f?.errors?.[i]; return `<li class="${S.sel?.kind === "p" && S.sel.i === i ? "hot" : ""}" data-k="p" data-i="${i}"><span class="n">${i + 1}</span><span class="nm">${esc(cName(q.court))}</span><span class="xy ${errCls(e)}">${e != null ? e.toFixed(1) + "px" : "–"}</span><button class="x" data-del="1" aria-label="${i + 1}번 점 지우기">×</button></li>`; }).join("")
       + S.clines.map((l, i) => { const e = f?.line_errors?.[gl.indexOf(l)]; return `<li class="ln ${S.sel?.kind === "l" && S.sel.i === i ? "hot" : ""}" data-k="l" data-i="${i}"><span class="n">L${i + 1}</span><span class="nm">${esc(lName(l.line))} · ${l.px.length}곳</span><span class="xy ${errCls(e)}">${e != null ? e.toFixed(1) + "px" : l.px.length < 2 ? "1곳 더" : "–"}</span><button class="x" data-del="1" aria-label="L${i + 1} 지우기">×</button></li>`; }).join("");
     const big = f && !f.error ? f.mean_err.toFixed(1) : "–";
-    P.innerHTML = `<h2>코트 지정</h2><p class="desc">도면에서 점이나 라인을 고른 뒤, 영상에서 그 자리를 클릭하세요. 형광 라인이 실제 코트 라인에 겹치면 맞은 거예요.</p>
+    P.innerHTML = `<button class="link-btn back-easy" id="toEasy">‹ 쉬운 방법으로 (자동 · 반코트 찍기)</button><h2>코트 지정 · 고급</h2><p class="desc">도면에서 점이나 라인을 고른 뒤, 영상에서 그 자리를 클릭하세요. 형광 라인이 실제 코트 라인에 겹치면 맞은 거예요.</p>
       <div class="court-pick">${courtDiagram()}
         <div class="fit-stat"><span class="lbl">평균 오차</span><b class="display ${f && !f.error && f.mean_err > 8 ? "warn" : ""}">${big}<small>px</small></b>
           <span class="lbl">식 ${eq} / 8${f && !f.error ? ` · 여유 ${f.spare}` : ""}</span>
-          <span class="legend"><i class="lp"></i>● 점 · 한 번 클릭</span><span class="legend"><i class="ll"></i>◆ 라인 · 2곳 이상</span></div></div>
+          <span class="legend"><i class="lp"></i>교차점 · 1번 클릭</span><span class="legend"><i class="ll"></i>라인 · 2곳 이상</span></div></div>
       ${S.guide == null ? `<button class="cta ${S.cpts.length || S.clines.length ? "ghost " : ""}guide-btn" id="autoCourt" ${S.autoBusy ? "disabled" : ""}>${S.autoBusy ? "코트 찾는 중… (몇 초 걸려요)" : "자동으로 1차 코트 찾기"}</button>` : ""}
-      ${S.guide == null ? `<button class="cta ghost guide-btn" id="gStart">${S.cpts.length || S.clines.length ? "빠진 것 순서대로 찍기" : "순서대로 찍기 · 기둥 2 + 라인 4"}</button>` : ""}
+      ${S.guide == null ? `<button class="cta ${S.cpts.length || S.clines.length ? "ghost " : ""}guide-btn" id="gStart">${S.cpts.length || S.clines.length ? "빠진 교차점 순서대로 찍기" : "순서대로 찍기 · 교차점"}</button>` : ""}
       <p class="pick-msg">${msg}</p>
       ${items ? `<ul class="corners cp-list">${items}</ul>` : ""}
-      <div class="toggle-row">안쪽 점·라인도 고르기<button class="switch ${S.inner ? "on" : ""}" id="innerSw" role="switch" aria-checked="${S.inner}" aria-label="안쪽 점·라인도 고르기"></button></div>
+      <div class="toggle-row">안쪽 라인도 고르기<button class="switch ${S.inner ? "on" : ""}" id="innerSw" role="switch" aria-checked="${S.inner}" aria-label="안쪽 라인도 고르기"></button></div>
       <div class="toggle-row">화면 밖 여백<div class="seg wide-seg" id="wideSeg">${["끔", "조금", "넓게", "아주 넓게"].map((x, i) => `<button data-v="${i}" class="${(+S.wide || 0) === i ? "on" : ""}">${x}</button>`).join("")}</div></div>
       <div class="toggle-row">코트 라인 미리보기<button class="switch ${S.showLines ? "on" : ""}" id="lineSw" role="switch" aria-checked="${S.showLines}" aria-label="코트 라인 미리보기"></button></div>
       <div class="btn-row"><button class="icon-btn sm" id="labCourt" title="같은 영상의 라벨 데이터 코트 설정(점·라인)을 가져와요">라벨 코트 불러오기</button><button class="icon-btn sm" id="clearCourt">모두 지우기</button></div>
       <ul class="checks" style="margin-top:12px">
         <li class="${eq >= 8 ? "ok" : "bad"}"><i>${eq >= 8 ? "✓" : "!"}</i>점·라인 충분 (식 8개 이상)</li>
-        ${(() => { const m = sidesMissing(); return `<li class="${m.length ? "bad" : "ok"}"><i>${m.length ? "!" : "✓"}</i>${m.length ? `바깥 네 면 중 안 정해짐: <b>${m.map(x => x.nm).join(", ")}</b> · 라인으로 찍어 주세요` : "바깥 네 면 모두 정해짐"}</li>`; })()}
+        ${(() => { const m = sidesMissing(); return `<li class="${m.length ? "bad" : "ok"}"><i>${m.length ? "!" : "✓"}</i>${m.length ? `안 정해진 쪽: <b>${m.map(x => x.nm).join(", ")}</b> · 그쪽 교차점 2개(또는 라인)를 찍어 주세요` : "바깥 네 면 모두 정해짐"}</li>`; })()}
         <li class="${f && !f.error && f.mean_err <= 8 ? "ok" : "bad"}"><i>${f && !f.error && f.mean_err <= 8 ? "✓" : "!"}</i>평균 오차 8px 이하</li>
         <li class="${f && !f.error && !f.mirrored ? "ok" : "bad"}"><i>${f && !f.error && !f.mirrored ? "✓" : "!"}</i>${f?.mirrored ? "좌우가 뒤집힌 것 같아요 (왼쪽·오른쪽은 카메라에서 볼 때)" : "좌우 방향 맞음"}</li>
       </ul>
       <button class="cta" id="next" ${ok ? "" : "disabled"}>다음 · 선수 선택</button>`;
     bindDiagram();
+    $("#toEasy").onclick = () => { if ((S.cpts.length || S.clines.length) && !confirm("찍은 점·라인을 지우고 반코트 찍기로 바꿀까요? (되돌리기로 돌아올 수 있어요)")) return; enterHalf("near"); };
     $("#gStart")?.addEventListener("click", startGuide);
-    $("#autoCourt")?.addEventListener("click", autoCourt);
+    $("#autoCourt")?.addEventListener("click", () => autoCourt(false));
     $("#gSkip")?.addEventListener("click", skipGuide);
     $("#gStop")?.addEventListener("click", () => { S.guide = null; S.pick = null; drawOverlay(); renderPanel(); });
     $$(".cp-list li", P).forEach(li => li.onclick = e => {
@@ -1114,7 +1403,7 @@ async function startAnalyze() {
     for (const t of ["A", "B"]) { const ids = Object.keys(S.assign).filter(k => S.assign[k] === t && box(k)); teams[t] = { name: S.teams[t].name, bboxes: ids.map(box), players: ids.map(k => S.pnames?.[k] || "") }; }
     const officials = Object.keys(S.assign).filter(k => S.assign[k] === "R").map(box).filter(Boolean);
     const { scoreboard, ...match } = S.fmt;
-    S.config = await api(`/api/videos/${S.vid}/config`, { method: "PUT", json: { ref_frame: S.detFrame >= 0 ? S.detFrame : S.frame, corners: S.corners, points: S.cpts, lines: goodLines(), teams, officials, match: { ...match, scoreboard } } });
+    S.config = await api(`/api/videos/${S.vid}/config`, { method: "PUT", json: { ref_frame: S.detFrame >= 0 ? S.detFrame : S.frame, corners: S.corners, points: fitPts(), lines: goodLines(), teams, officials, match: { ...match, scoreboard } } });
     if (teams.A.bboxes.length && JSON.stringify(S.config.teams["2"].bboxes) === JSON.stringify(teams.A.bboxes)) {   // 서버가 팀 A = 위 코트로 맞바꿈 → 화면도
       for (const k in S.assign) if (S.assign[k] === "A" || S.assign[k] === "B") S.assign[k] = S.assign[k] === "A" ? "B" : "A";
       S.teams.A.name = S.config.teams["1"].name; S.teams.B.name = S.config.teams["2"].name;
@@ -2331,13 +2620,12 @@ function renderMSetup(v) {
         ${free ? `<div class="m-free"><label for="mTarget">목표 점수</label><input type="number" id="mTarget" min="1" max="99" value="${+st.target > 0 ? +st.target : ""}" placeholder="비우면 제한 없음"><span>점</span></div>` : ""}
         <p class="hint-s">${+st.target === 25 ? "25점이면 바로 끝 (듀스 없음)" : +st.target > 0 ? `${+st.target - 1}:${+st.target - 1}부터는 2점 차${+st.target === 21 ? ", 30점이면 끝" : ""}` : "점수 제한 없이 기록해요"} · 저장할 때 최종 점수가 규칙에 맞는지 확인해 드려요</p></div>
       <div class="field"><label>첫 서브</label>${seg("first", [["A", esc(mName("A"))], ["B", esc(mName("B"))]], st.first)}</div>
+      ${titleFields(st)}
+      <div class="field"><label>우리 팀</label>${seg("ours", [["A", esc(mName("A"))], ["B", esc(mName("B"))]], st.ours)}</div>
+      <div class="field"><label>스코어보드에서 우리 팀 줄</label>${seg("ours_row", [["top", "윗줄"], ["bottom", "아랫줄"]], st.ours_row)}</div>
       <details class="field more"${+st.scoreA || +st.scoreB ? " open" : ""}><summary>경기 중간부터 찍은 영상이면 · 시작 점수</summary>
         <div class="score-in">${sb("A", "scoreA")}<span class="vs">VS</span>${sb("B", "scoreB")}</div>
 </details>
-      <details class="field more"><summary>대회 · 종목 · 우리 팀</summary>
-        ${titleFields(st)}
-        <div class="field"><label>우리 팀</label>${seg("ours", [["A", esc(mName("A"))], ["B", esc(mName("B"))]], st.ours)}</div>
-        <div class="field"><label>스코어보드에서 우리 팀 줄</label>${seg("ours_row", [["top", "윗줄"], ["bottom", "아랫줄"]], st.ours_row)}</div></details>
       <button class="cta" id="mStart">점수 기록 시작 ▶</button>
       <button class="link-btn" id="toAuto">AI 분석으로 바꾸기</button>
     </aside></main>`;
@@ -2702,13 +2990,21 @@ document.addEventListener("keydown", e => {
     if (e.key === "Escape") { S.review = null; renderRPanel(); return; }
   }
   if (S.step === 2) {
+    const typing = /INPUT|TEXTAREA|SELECT/.test(e.target.tagName);
+    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && (e.key === "z" || e.key === "Z" || e.key === "ㅋ") && !typing) { e.preventDefault(); undo(); return; }
+    if (S.cmode === "half" && !typing && !e.ctrlKey && !e.metaKey && !e.altKey && (e.key === "s" || e.key === "S" || e.key === "ㄴ")) { e.preventDefault(); halfSkip(); return; }
     if (e.key === "Escape" && (S.pick || S.sel)) {
       if (S.guide != null && S.pick?.kind === "l") { skipGuide(); return; }   // 안내 중 라인: Esc = 이 라인 끝내고 다음
       S.guide = null; S.pick = null; S.sel = null; $("#loupe")?.classList.add("hidden"); drawOverlay(); renderPanel(); return; }
     const ref = selRef();
     if (ref && (e.key === "Delete" || e.key === "Backspace")) { e.preventDefault(); delSel(); return; }
     const d = e.shiftKey ? 10 : 1, k = { ArrowLeft: [-d, 0], ArrowRight: [d, 0], ArrowUp: [0, -d], ArrowDown: [0, d] }[e.key];
-    if (ref && k && e.target.type !== "range") { e.preventDefault(); ref[0] += k[0]; ref[1] += k[1]; showLoupe(ref); drawOverlay(); refit(); return; }
+    if (ref && k && e.target.type !== "range") {
+      e.preventDefault(); ref[0] += k[0]; ref[1] += k[1]; showLoupe(ref); drawOverlay(); refit();
+      const sp = S.sel?.kind === "p" ? S.cpts[S.sel.i] : null;
+      if (S.cmode === "half" && sp) { if (sp.role === "auto") sp.role = "adj"; if (!sp.role) { clearTimeout(snapT); snapT = setTimeout(requestSnap, 450); } }
+      return;
+    }
   }
   if (S.step >= 1 && S.step <= 3 && $("#frameRange")) {
     const d = e.shiftKey ? Math.round(S.meta.fps) : 1;

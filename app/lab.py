@@ -151,6 +151,7 @@ class TeamIn(BaseModel):
 class CourtPoint(BaseModel):
     court: list[float]    # 코트 좌표 (m)
     px: list[float]       # 영상 픽셀
+    w: float = 1.0        # 맞출 때 무게 (반대편 모서리를 사람이 끌어 고친 손잡이는 무겁게)
 
 
 class CourtLine(BaseModel):
@@ -171,8 +172,8 @@ def fit_court(points: list[CourtPoint], lines: list[CourtLine] = ()) -> dict:
     k = 1000.0  # 픽셀을 1/1000로 줄여 수치 안정화
     rows = []
     for p in points:
-        X, Y = p.court; x, y = p.px[0] / k, p.px[1] / k
-        rows += [[X, Y, 1, 0, 0, 0, -x * X, -x * Y, -x], [0, 0, 0, X, Y, 1, -y * X, -y * Y, -y]]
+        X, Y = p.court; x, y = p.px[0] / k, p.px[1] / k; g = p.w
+        rows += [[g * X, g * Y, g, 0, 0, 0, -g * x * X, -g * x * Y, -g * x], [0, 0, 0, g * X, g * Y, g, -g * y * X, -g * y * Y, -g * y]]
     img_lines = []
     for ln in lines:
         q = np.float64(ln.px) / k
@@ -191,6 +192,7 @@ def fit_court(points: list[CourtPoint], lines: list[CourtLine] = ()) -> dict:
     h = h / h[2, 2]
 
     pc = np.float64([p.court for p in points]).reshape(-1, 2); pp = np.float64([p.px for p in points]).reshape(-1, 2)
+    pw = np.repeat(np.float64([p.w for p in points]), 2)
 
     def apply(H, P):
         P = np.c_[P, np.ones(len(P))] @ H.T
@@ -203,7 +205,7 @@ def fit_court(points: list[CourtPoint], lines: list[CourtLine] = ()) -> dict:
 
     def resid(v):
         H = np.append(v, 1).reshape(3, 3)
-        r = [(apply(H, pc) - pp).ravel()] if len(pc) else []
+        r = [(apply(H, pc) - pp).ravel() * pw] if len(pc) else []
         r += [line_dist(H, ln) for ln in lines]
         return np.concatenate(r)
 

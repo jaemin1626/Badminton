@@ -467,9 +467,54 @@ def court_auto(vid: str, req: CourtAutoReq):
     if H is None:
         raise HTTPException(422, f"코트를 자동으로 찾지 못했어요: {info['why']}. 직접 찍어 주세요")
     h, w = img.shape[:2]
+    info["alts"] = [CA.handles(a, w, h) for a in info.get("alts", [])[1:]]   # 다른 후보 (고르기 화면용 · 첫째는 본 결과)
     # 확실: 선수가 양쪽 반코트에 3명 이상 들어가고, 화면 안 코트 라인의 절반 이상이 실제 라인 위
     return {"frame": req.frame, **CA.handles(H, w, h), **info,
             "sure": bool(info["players"] >= 3 and info["line_ratio"] >= 0.5)}
+
+
+_MASKS: dict = {}   # (vid, frame) → 라인 후보 거리 변환 등 (반코트 찍는 동안 같은 프레임을 여러 번 쓴다)
+
+
+def _court_masks(vid: str, frame: int):
+    from . import court_auto as CA
+    k = (vid, frame)
+    if k not in _MASKS:
+        if len(_MASKS) >= 4:
+            _MASKS.pop(next(iter(_MASKS)))
+        _MASKS[k] = CA.masks(read_frame(vdir(vid), frame))
+    return _MASKS[k]
+
+
+class HalfPoint(BaseModel):
+    court: list[float]
+    px: list[float]
+
+
+class CourtHalfReq(BaseModel):
+    frame: int
+    half: str = "near"            # 사람이 찍은 반코트: near(카메라 쪽) | far(네트 너머)
+    points: list[HalfPoint]       # 그 반코트의 교차점 4개 이상
+
+
+@app.post("/api/videos/{vid}/court/half")
+def court_half(vid: str, req: CourtHalfReq):
+    """반코트 교차점만 찍으면 반대편 반코트까지: 찍은 점으로 코트를 구한 뒤, 찍은 점은 거의 그대로 두고
+    반대편 라인을 영상의 실제 라인에 맞춘다. 반대편 끝 모서리 2곳(끌어서 고칠 손잡이)을 돌려준다."""
+    from . import court_auto as CA
+    from .lab import CourtPoint, fit_court
+    if len(req.points) < 4:
+        raise HTTPException(400, "교차점을 4개 이상 찍어 주세요")
+    r = fit_court([CourtPoint(court=p.court, px=p.px) for p in req.points])
+    H0 = np.asarray(r["h_court2px"], float)
+    mk = _court_masks(vid, req.frame)
+    h, w = mk[0].shape
+    H, info = CA.snap_half(H0, [p.court for p in req.points], [p.px for p in req.points], mk, req.half)
+    corners = [(0.0, 0.0), (CA.W, 0.0)] if req.half == "near" else [(0.0, CA.L), (CA.W, CA.L)]
+    q, wz = CA.project(H[None], np.array(corners))
+    handles = [{"court": [float(c[0]), float(c[1])], "px": [round(float(v), 1) for v in q[0, i]]}
+               for i, c in enumerate(corners) if wz[0, i] > 0]
+    return {"handles": handles, "mean_err": r["mean_err"], **info}
 
 
 @app.get("/api/videos/{vid}/suggest-frames")
