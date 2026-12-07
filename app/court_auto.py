@@ -27,6 +27,7 @@ PEOPLE_W = 0.08     # 사람 1명(반코트당 2명까지) 들어갈 때 점수(
 TOP = 30            # 다듬어 볼 후보 수
 ALTS = 3            # 사용자가 고를 수 있게 돌려주는 서로 다른 후보 수 (첫째 = 가장 좋은 것)
 CAM_ASYM = 0.12     # 카메라 검사: 코트로 카메라를 역산했을 때 두 축 크기 차가 이보다 크면 진짜 카메라로 찍을 수 없는 후보
+CAM_ASYM_HALF = 0.22   # 사람이 찍은 반코트는 느슨하게 (광각 렌즈 왜곡 · 비표준 코트에서 맞는 코트도 0.18 나옴, 섞인 코트는 0.25 넘음)
                     # (먼 쪽 라인을 뒤 코트 라인으로 잘못 맞춘 후보가 0.25~0.31, 맞은 후보는 0.06 이하). 0이면 끔
 
 
@@ -270,12 +271,13 @@ def camera(Hs, w, h):
     return f, R, t, -cam[:, 2], np.abs(na - nb) / sc
 
 
-def _cam_ok(Hs, w, h):
-    """카메라로 말이 되는 후보: 초점거리 0.25~3 × 화면 폭, 높이 0.3~10 m, 두 축 크기 차 CAM_ASYM 안"""
-    if CAM_ASYM <= 0:
+def _cam_ok(Hs, w, h, lim=None):
+    """카메라로 말이 되는 후보: 초점거리 0.25~3 × 화면 폭, 높이 0.3~10 m, 두 축 크기 차 lim(기본 CAM_ASYM) 안"""
+    lim = CAM_ASYM if lim is None else lim
+    if lim <= 0:
         return np.ones(len(Hs), bool)
     f, _, _, hgt, asym = camera(Hs, w, h)
-    return np.isfinite(f) & (f > 0.25 * w) & (f < 3 * w) & (hgt > 0.3) & (hgt < 10) & (asym < CAM_ASYM)
+    return np.isfinite(f) & (f > 0.25 * w) & (f < 3 * w) & (hgt > 0.3) & (hgt < 10) & (asym < lim)
 
 
 def _chunks(fn, Hs, n=5000):
@@ -381,7 +383,7 @@ def snap_half(H0, pc, pp, mk, half="near", max_dev=5.0):
     opp = MS[:, 1] < NET - 1e-6 if half == "near" else MS[:, 1] > NET + 1e-6
     r0, n_opp = _on_ratio(H0, hit, floor, opp)
     info = {"before": round(r0, 2), "after": round(r0, 2), "visible": n_opp, "snapped": False,
-            "cam_ok": bool(_cam_ok(H0[None], w, h)[0])}
+            "cam_ok": bool(_cam_ok(H0[None], w, h, CAM_ASYM_HALF)[0])}
     if n_opp < 8:
         return H0, info
 
@@ -408,7 +410,7 @@ def snap_half(H0, pc, pp, mk, half="near", max_dev=5.0):
             continue
         Hr = np.r_[p, 1.0].reshape(3, 3)
         dev = float(np.abs(project(Hr[None], pc)[0][0] - pp).max())
-        if dev > max_dev or not _sane(Hr[None], (h, w))[0] or not _cam_ok(Hr[None], w, h)[0]:
+        if dev > max_dev or not _sane(Hr[None], (h, w))[0] or not _cam_ok(Hr[None], w, h, CAM_ASYM_HALF)[0]:
             continue
         r1, _ = _on_ratio(Hr, hit, floor, opp)
         best = (Hr, r1, dev)

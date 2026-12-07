@@ -505,16 +505,46 @@ def court_half(vid: str, req: CourtHalfReq):
     from .lab import CourtPoint, fit_court
     if len(req.points) < 4:
         raise HTTPException(400, "교차점을 4개 이상 찍어 주세요")
-    r = fit_court([CourtPoint(court=p.court, px=p.px) for p in req.points])
-    H0 = np.asarray(r["h_court2px"], float)
+    pts = [CourtPoint(court=p.court, px=p.px) for p in req.points]
+    try:
+        r = fit_court(pts)
+    except HTTPException:
+        raise
+    except Exception:  # noqa: BLE001
+        raise HTTPException(400, "점 배치로 코트를 정할 수 없어요. 다른 줄의 교차점을 섞어 찍어 주세요")
+    # 이름과 다른 교차점을 찍은 점 하나 찾기: 하나씩 빼고 맞춰 본다. 빼면 나머지가 서로 맞고(6개 이상일 때),
+    # 카메라로 말이 되고, 코트 라인이 영상의 실제 라인에 더 많이 겹치고, 뺀 점만 크게 벗어나면 그 점
     mk = _court_masks(vid, req.frame)
     h, w = mk[0].shape
-    H, info = CA.snap_half(H0, [p.court for p in req.points], [p.px for p in req.points], mk, req.half)
+    allm = np.ones(len(CA.MS), bool)
+    outlier, keep = None, list(range(len(pts)))
+    if len(pts) >= 5 and r["mean_err"] > 4:
+        H_all = np.asarray(r["h_court2px"], float)
+        base = CA._on_ratio(H_all, mk[1], mk[2], allm)[0] if CA._cam_ok(H_all[None], w, h, CA.CAM_ASYM_HALF)[0] else 0.0
+        best = None
+        for i in range(len(pts)):
+            sub = [p for j, p in enumerate(pts) if j != i]
+            try:
+                ri = fit_court(sub)
+            except Exception:  # noqa: BLE001  (한 줄에 몰린 묶음 등)
+                continue
+            Hi = np.asarray(ri["h_court2px"], float)
+            if (len(sub) >= 5 and ri["mean_err"] > 6) or not CA._sane(Hi[None], (h, w))[0] or not CA._cam_ok(Hi[None], w, h, CA.CAM_ASYM_HALF)[0]:
+                continue
+            off = float(np.linalg.norm(CA.project(Hi[None], np.array([pts[i].court], float))[0][0, 0] - np.array(pts[i].px)))
+            ratio = CA._on_ratio(Hi, mk[1], mk[2], allm)[0]
+            if off > 15 and (best is None or ratio > best[1]):
+                best = (i, ratio)
+        if best and best[1] >= base + 0.08:
+            outlier = best[0]; keep = [j for j in range(len(pts)) if j != outlier]
+            r = fit_court([pts[j] for j in keep])
+    H0 = np.asarray(r["h_court2px"], float)
+    H, info = CA.snap_half(H0, [pts[j].court for j in keep], [pts[j].px for j in keep], mk, req.half)
     corners = [(0.0, 0.0), (CA.W, 0.0)] if req.half == "near" else [(0.0, CA.L), (CA.W, CA.L)]
     q, wz = CA.project(H[None], np.array(corners))
     handles = [{"court": [float(c[0]), float(c[1])], "px": [round(float(v), 1) for v in q[0, i]]}
                for i, c in enumerate(corners) if wz[0, i] > 0]
-    return {"handles": handles, "mean_err": r["mean_err"], **info}
+    return {"handles": handles, "mean_err": r["mean_err"], "outlier": outlier, **info}
 
 
 @app.get("/api/videos/{vid}/suggest-frames")

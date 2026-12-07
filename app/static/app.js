@@ -141,7 +141,12 @@ const cName = c => CATALOG.find(q => sameC(q.c, c))?.name || "점";
 const lName = l => LINE_CATALOG.find(c => sameL(c.l, l))?.name || "라인";
 const goodLines = () => S.clines.filter(l => l.px.length >= 2);
 // 맞출 때 보낼 점: 반대편 모서리를 사람이 끌어 고친 손잡이(adj)는 무게 3 (끈 곳으로 라인이 따라오게)
-const fitPts = () => S.cpts.map(q => ({ court: q.court, px: q.px, w: q.w ?? (q.role === "adj" ? 3 : 1) }));
+// 반코트 모드에서 찍은 점을 끄는 동안은 예전 반대편 손잡이(auto)를 빼고 맞춘다 → 놓을 때와 같은 모양 (놓으면 손잡이를 새로 받음)
+// 다른 교차점으로 보이는 점(out)은 무게 0: 코트를 끌고 가지 않고, 어디가 맞는 자리인지만 보여 준다
+const fitPts = () => {
+  const dm = S.drag?.kind === "p" ? S.cpts[S.drag.i] : null, dragNear = S.cmode === "half" && dm && !dm.role;
+  return S.cpts.map(q => ({ court: q.court, px: q.px, w: q.out || (dragNear && q.role === "auto") ? 0 : q.w ?? (q.role === "adj" ? 3 : 1) }));
+};
 const eqCount = () => 2 * S.cpts.length + 2 * goodLines().length;
 // 카메라 뒤로 넘어가는 점은 null
 const mapS = (H, [X, Y]) => { const d = H[6] * X + H[7] * Y + H[8]; if (d <= 1e-9) return null; return [(H[0] * X + H[1] * Y + H[2]) / d, (H[3] * X + H[4] * Y + H[5]) / d]; };
@@ -340,6 +345,9 @@ function halfSkip() {
 }
 // 영상 클릭 = 지금 고른 교차점 놓기. 누른 채 끌면 그대로 미세 조정 (놓을 때 반대편 맞추기)
 function halfPlace(px, e) {
+  if (px[0] < 0 || px[1] < 0 || px[0] > S.meta.width || px[1] > S.meta.height) {
+    toast("화면 밖은 어림으로 찍으면 크게 틀어져요. 안 보이는 점은 건너뛰기(S) 해 주세요", true); return;
+  }
   pushHist();
   const c = S.htgt; S.htgtPinned = false; let i = S.cpts.findIndex(q => sameC(q.court, c));
   if (i >= 0) S.cpts[i] = { court: [...c], px }; else { S.cpts.push({ court: [...c], px }); i = S.cpts.length - 1; }
@@ -354,7 +362,7 @@ async function requestSnap() {
   const pts = halfClicked();
   const keepSel = S.sel?.kind === "p" ? S.cpts[S.sel.i] : null;
   const reSel = () => { S.sel = keepSel && S.cpts.includes(keepSel) ? { kind: "p", i: S.cpts.indexOf(keepSel) } : null; };
-  if (pts.length < 4 || !halfReady()) { S.cpts = S.cpts.filter(q => q.role !== "auto"); S.snap = null; reSel(); refit(true); return; }
+  if (pts.length < 4 || !halfReady()) { S.cpts = S.cpts.filter(q => q.role !== "auto"); S.cpts.forEach(q => { q.out = false; }); S.snap = null; reSel(); refit(true); return; }
   const seq = ++snapSeq; S.snapBusy = true; renderPanel();
   let r = null;
   try {
@@ -367,6 +375,7 @@ async function requestSnap() {
     const H = curH(); r.handles = H ? (S.half === "near" ? [[0, 0], [W_M, 0]] : [[0, L_M], [W_M, L_M]]).map(c => ({ court: c, px: mapS(H, c) })).filter(q => q.px) : [];
   }
   S.snap = r;
+  pts.forEach((q, i) => { q.out = r.outlier === i; });
   S.cpts = S.cpts.filter(q => q.role !== "auto");
   for (const hd of r.handles) if (!S.cpts.some(q => sameC(q.court, hd.court))) S.cpts.push({ court: [...hd.court], px: hd.px.map(v => Math.round(v * 10) / 10), role: "auto" });
   reSel(); applyView(); refit(true);
@@ -807,8 +816,12 @@ function drawCourtStep(g, stat, u) {
   });
   S.cpts.forEach((p, i) => {
     const sel = S.sel?.kind === "p" && S.sel.i === i, er = S.fit?.errors?.[i];
-    const m = el("g", { class: (p.role ? "hnd" + (p.role === "adj" ? " adj" : "") : "ptm") + (sel ? " sel" : "") }, g);
+    const dm = S.drag?.kind === "p" ? S.cpts[S.drag.i] : null, stale = half && p.role === "auto" && dm && !dm.role;
+    const m = el("g", { class: (p.role ? "hnd" + (p.role === "adj" ? " adj" : "") + (stale ? " stale" : "") : "ptm" + (p.out ? " out" : "")) + (sel ? " sel" : "") }, g);
     const q = H && mapS(H, p.court);
+    if (q && p.out) {   // 코트 모양으로 보면 이 점이 있어야 할 자리
+      el("circle", { cx: q[0], cy: q[1], r: 16 * u, class: "want", "stroke-width": 2.5 * u, "stroke-dasharray": `${5 * u} ${4 * u}` }, m);
+    }
     if (q && !p.role) el("line", { x1: p.px[0], y1: p.px[1], x2: q[0], y2: q[1], "stroke-width": 2 * u }, m);
     el("circle", { cx: p.px[0], cy: p.px[1], r: (p.role ? 34 : 16) * u, class: "grab" }, m);   // 잡기 쉬운 넓은 투명 영역
     if (p.role) {   // 반대편 손잡이: 마름모
@@ -821,8 +834,8 @@ function drawCourtStep(g, stat, u) {
       el("circle", { cx: p.px[0], cy: p.px[1], r: 12 * u, "stroke-width": 3 * u }, m);
       el("circle", { cx: p.px[0], cy: p.px[1], r: 2.2 * u, class: "dot" }, m);
       const t = el("text", { x: p.px[0] + 16 * u, y: p.px[1] - 13 * u, "font-size": 20 * u }, m);
-      t.textContent = half || S.cmode === "auto" ? (er != null && er > 10 ? `${er.toFixed(0)}px 어긋남` : "") : `${i + 1}${er != null ? ` · ${er.toFixed(1)}px` : ""}`;
-      if (S.cmode !== "free" && er > 10) t.classList.add("bad");
+      t.textContent = p.out ? "다른 교차점 같아요" : half || S.cmode === "auto" ? (er != null && er > 10 ? `${er.toFixed(0)}px 어긋남` : "") : `${i + 1}${er != null ? ` · ${er.toFixed(1)}px` : ""}`;
+      if (S.cmode !== "free" && (er > 10 || p.out)) t.classList.add("bad");
     }
     m.addEventListener("pointerdown", e => {
       e.stopPropagation(); pushHist();
@@ -1168,7 +1181,11 @@ function courtPanel(P, chip) {
         : sn?.snapped ? `<p class="snap-st ok"><i>✓</i>${oppName()} 반코트를 영상의 라인에 자동으로 맞췄어요</p>`
         : sn && !camBad ? `<p class="snap-st"><i>i</i>${oppName()} 라인을 영상에서 또렷이 찾지 못해, 찍은 점으로만 그렸어요</p>` : "";
       if (camBad) h += `<p class="snap-st bad"><i>!</i>찍은 점끼리 잘 안 맞아요. 이름과 다른 교차점을 찍었는지 확인해 주세요</p>`;
-      const wm = worstMsg(f, 10); if (wm) h += `<p class="snap-st bad">${wm}</p>`;
+      const op = S.cpts.find(q => q.out && !q.role);
+      if (op) h += `<div class="snap-st bad out-box"><i>!</i><span><b>${esc(cName(op.court))}</b>이(가) 다른 점들과 맞지 않아요. 다른 교차점을 찍었을 수 있어요.
+          영상의 <b>빨간 점선 원</b> 자리로 끌거나 지워 주세요 <button class="icon-btn sm" id="outDel">이 점 지우기</button></span></div>`;
+      else { const wm = worstMsg(f, 10); if (wm) h += `<p class="snap-st bad">${wm}</p>`; }
+      if (!op && n === 5 && f && !f.error && f.mean_err > 6) h += `<p class="snap-st"><i>i</i>점이 서로 조금 안 맞아요. 하나 더 찍으면 어느 점이 틀렸는지 찾아 드려요</p>`;
       h += `<div class="ask opp"><div><b>주황 라인(${oppName()})도 영상의 코트 라인과 겹치나요?</b>
         <span>어긋나면 영상의 <b class="o">◆ 주황 손잡이</b>를 실제 모서리로 끌어 주세요. 끌면 찍은 점과 함께 다시 맞춰요</span></div></div>
         ${courtNextBtn()}`;
@@ -1187,6 +1204,10 @@ function courtPanel(P, chip) {
   $("#toFree").onclick = () => { S.cmode = "free"; S.cpts.forEach(q => { if (q.role) { q.w = q.w ?? (q.role === "adj" ? 3 : 1); delete q.role; } }); S.htgt = null; drawOverlay(); renderPanel(); saveLocal(); };
   $("#undo").onclick = undo;
   $("#hSkip") && ($("#hSkip").onclick = halfSkip);
+  $("#outDel") && ($("#outDel").onclick = () => {
+    const i = S.cpts.findIndex(q => q.out && !q.role); if (i < 0) return;
+    pushHist(); S.cpts.splice(i, 1); S.sel = null; halfNext(); requestSnap(); drawOverlay(); renderPanel();
+  });
   $$("#halfSeg button").forEach(b => b.onclick = () => { if (b.dataset.h !== S.half || S.cmode !== "half") enterHalf(b.dataset.h); });
   $$("#hdiag [data-h]").forEach(g => {
     const pick = () => { const c = halfPts()[+g.dataset.h]; S.hskip = (S.hskip || []).filter(k => k !== ckey(c)); S.htgt = c; S.htgtPinned = true; S.sel = null; drawOverlay(); renderPanel(); };
