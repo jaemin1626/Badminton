@@ -1080,7 +1080,7 @@ async function pubPickDone() {
     const officials = Object.keys(S.assign).filter(k => S.assign[k] === "R").map(box).filter(Boolean);
     await api(`/api/videos/${S.vid}/config`, { method: "PUT", json: { ref_frame: S.detFrame >= 0 ? S.detFrame : S.frame, corners: S.corners, points: fitPts(), lines: goodLines(), teams, officials, match: { mode: S.fmt.mode } } });
     S.trackJob = await api(`/api/videos/${S.vid}/track`, { method: "POST" });
-    S.pubPick = false; S.players = null; S.pub.exclude = [];
+    S.pubPick = false; S.players = null; S.pub.exclude = []; S.mPubOpen = true;
     toast("선수 추적을 시작했어요. 끝나면 얼굴을 보일 선수를 고를 수 있어요");
     goM(4);
   } catch (e) { toast(e.message, true); btn.disabled = false; btn.textContent = "선수 지정 완료 · 선수 추적 시작"; }
@@ -2113,19 +2113,30 @@ async function startPublic() {
   } catch (e) { toast(e.message, true); }
 }
 function pollPublic() {
-  const btn = $("#pubBtn"); if (!btn || !S.publicJob) return;
-  btn.disabled = true;
+  const btn = $("#pubBtn"); if (!S.publicJob) return;
+  if (btn) btn.disabled = true;
+  if (pollPublic.on === S.publicJob.id) return;   // 이미 도는 중 (화면을 다시 그려도 한 번만)
+  pollPublic.on = S.publicJob.id;
   const tick = async () => {
-    if (!S.publicJob || !(S.step === 7 || (S.step === 8 && S.mstep === 4))) return;
+    if (!S.publicJob || !(S.step === 7 || (S.step === 8 && S.mstep === 4))) { pollPublic.on = null; return; }
     try {
       const j = await api(`/api/jobs/${S.publicJob.id}`);
       const b = $("#pubBtn"); if (b) b.textContent = `얼굴 가리는 중 ${Math.round(j.progress * 100)}%`;
+      const ob = $("#mPubOpen b"); if (ob) ob.textContent = `공개용 영상 만드는 중 ${Math.round(j.progress * 100)}%`;
       if (j.state === "done") {
         S.publicJob = null; S.pubVer = Date.now(); S.meta = { ...S.meta, ...(await api(`/api/videos/${S.vid}`)) };
-        toast(`공개용 영상을 만들었어요 · ${j.stages[0].msg}`); S.step === 8 ? renderMSave($("#view")) : renderResult($("#view")); return;
+        if (S.step === 8) {
+          S.mPubOpen = false; renderMSave($("#view"));
+          if (S.mDl === "public") { S.mDl = null; mDownload("public"); toast(`공개용 영상을 만들었어요. 내려받기를 시작해요 · ${j.stages[0].msg}`); } else toast(`공개용 영상을 만들었어요 · ${j.stages[0].msg}`);
+        } else { toast(`공개용 영상을 만들었어요 · ${j.stages[0].msg}`); renderResult($("#view")); }
+        pollPublic.on = null; return;
       }
-      if (["error", "cancelled"].includes(j.state)) { S.publicJob = null; toast("공개용 영상 만들기 실패: " + j.error, true); if (b) { b.disabled = false; b.textContent = S.meta.has_public ? "공개용 영상 다시 만들기" : "공개용 영상 만들기"; } return; }
-    } catch (e) { S.publicJob = null; toast(e.message, true); return; }
+      if (["error", "cancelled"].includes(j.state)) {
+        S.publicJob = null; pollPublic.on = null; toast("공개용 영상 만들기 실패: " + j.error, true);
+        if (S.step === 8) { renderMSave($("#view")); return; }
+        if (b) { b.disabled = false; b.textContent = S.meta.has_public ? "공개용 영상 다시 만들기" : "공개용 영상 만들기"; } return;
+      }
+    } catch (e) { S.publicJob = null; pollPublic.on = null; toast(e.message, true); return; }
     setTimeout(tick, 1000);
   };
   tick();
@@ -2856,10 +2867,7 @@ function renderMSave(v) {
       <button class="link-btn" id="mBack">‹ 기록 다시 보기</button>
     </section>
     <aside class="card panel">
-      <h2>점수 영상</h2><p class="desc">누른 시각마다 점수판이 바뀐 영상을 만들어요.</p>
-      <div id="mOut">${S.meta.has_overlay && !S.renderJob ? `<video src="/api/videos/${S.vid}/stream?kind=overlay" controls playsinline preload="metadata" class="m-outv"></video>` : ""}</div>
-      <button class="cta" id="mRender">${S.meta.has_overlay ? "점수 영상 다시 만들기" : "점수 영상 만들기"}</button>
-      ${S.meta.has_overlay ? `<a class="mc-go ghost m-dl" href="/api/videos/${S.vid}/download/overlay.mp4">영상 받기</a>` : ""}
+      ${mSaveHtml()}
       <div class="m-hlbox">
         <h3>하이라이트 영상 <small>${S.man.highlights.length ? `${S.man.highlights.length}개 · ${fmtTime(S.man.highlights.reduce((a, h) => a + h.t1 - h.t0, 0))}` : ""}</small></h3>
         ${S.man.highlights.length ? `
@@ -2868,7 +2876,6 @@ function renderMSave(v) {
           ${S.meta.has_highlight ? `<a class="mc-go ghost m-dl" href="/api/videos/${S.vid}/download/highlight.mp4">하이라이트 받기</a>` : ""}`
         : `<p class="hint-s">점수 기록 화면에서 하이라이트가 시작하는 곳에 <kbd>S</kbd>, 끝나는 곳에 <kbd>E</kbd>를 누르면 여기서 모아 만들 수 있어요.</p>`}
       </div>
-      ${mPubHtml()}
       <a class="link-btn" href="/api/videos/${S.vid}/download/events.csv">득점 기록 받기 (CSV)</a>
     </aside></main>
     ${chk && !S.man.confirmed ? `<div class="m-modal" id="mModal"><div class="m-dlg card" role="dialog" aria-modal="true" aria-labelledby="mmT">
@@ -2879,6 +2886,7 @@ function renderMSave(v) {
       <div class="m-da"><button class="mc-go ghost" id="mmBack">기록 다시 보기</button><button class="mc-go" id="mmOk">이대로 저장</button></div></div></div>` : ""}`;
   $("#mBack").onclick = () => goM(3);
   $("#mRender").onclick = mStartRender;
+  $("#mPubOpen").onclick = () => { S.mPubOpen = !S.mPubOpen; renderMSave(v); };
   const hb = $("#mHl"); if (hb) hb.onclick = mStartHl;
   if (S.hlJob) mPollHl();
   if ($("#mModal")) {
@@ -2889,22 +2897,40 @@ function renderMSave(v) {
   if (S.renderJob) mPollRender();
   mPubBind();
 }
+/* 직접 기록 · 영상 저장: 원본(얼굴 그대로) 또는 공개용(모자이크) 중 하나를 골라 만들고, 다 되면 바로 받는다.
+   하나를 만드는 동안에는 두 버튼 모두 잠근다 */
+const mBusy = () => !!(S.renderJob || S.publicJob);
+function mSaveHtml() {
+  const busy = mBusy(), ic = d => `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+  return `<h2>영상 저장</h2><p class="desc">저장할 영상을 하나 고르세요. 둘 다 점수판이 들어가고, 다 만들어지면 바로 내려받아요.</p>
+    <div class="m-saves">
+      <button class="m-save-opt" id="mRender" ${busy ? "disabled" : ""}>
+        <span class="ic">${ic('<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m10 9 5 3-5 3z"/>')}</span>
+        <span class="tx"><b>${S.renderJob ? "원본 영상 만드는 중…" : "원본 영상 저장하기"}</b><small>얼굴 그대로 · 전체 영상</small></span></button>
+      <button class="m-save-opt pub ${S.mPubOpen || S.publicJob || S.trackJob ? "open" : ""}" id="mPubOpen" ${busy ? "disabled" : ""} aria-expanded="${!!(S.mPubOpen || S.publicJob || S.trackJob)}">
+        <span class="ic">${ic('<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/><path d="M9 7h6M9 9.5h6" stroke-dasharray="1.5 1.5"/>')}</span>
+        <span class="tx"><b>${S.publicJob ? "공개용 영상 만드는 중…" : "공개용 저장하기"}</b><small>얼굴 모자이크 · 공개할 선수만 보이게</small></span></button>
+    </div>
+    ${S.mPubOpen || S.publicJob || S.trackJob ? mPubHtml() : ""}
+    ${S.meta.has_overlay || S.meta.has_public ? `<div class="m-made"><span>이미 만든 영상</span>
+      ${S.meta.has_overlay && !S.renderJob ? `<a href="/api/videos/${S.vid}/download/overlay.mp4">원본 받기</a>` : ""}
+      ${S.meta.has_public && !S.publicJob ? `<a href="/api/videos/${S.vid}/download/public.mp4">공개용 받기</a>` : ""}</div>` : ""}`;
+}
+function mDownload(kind) {   // 다 만든 영상 바로 받기
+  const a = document.createElement("a"); a.href = `/api/videos/${S.vid}/download/${kind}.mp4`; a.download = ""; document.body.appendChild(a); a.click(); a.remove();
+}
 /* 직접 기록 · 유튜브 공개용: 기본은 모두 가림. 선수 얼굴을 보이려면 코트·선수 지정 → 추적 → 선수 고르기 (AI 분석과 같은 카드) */
 function mPubHtml() {
   const ready = S.meta.config && S.meta.has_tracks && !S.trackJob;
   return `<section class="pub m-pub">
-      <h3>유튜브 공개용</h3>
+      <h3>공개할 선수 고르기</h3>
       <p class="desc pub-desc">화면에 잡힌 사람의 머리를 모자이크로 가려요.${ready ? " <b>공개</b>로 바꾼 선수만 얼굴이 그대로 나가요." : ""} 영상은 <b>첫 서브 5초 전</b>부터 저장돼요.</p>
       ${S.trackJob ? `<p class="desc trk" id="mTrk">선수 추적 중…</p>`
         : ready ? `<div class="pub-players" id="pubPlayers"><div class="pp skel"></div><div class="pp skel"></div><div class="pp skel"></div><div class="pp skel"></div></div>
           <button class="link-btn" id="mPubPick">선수 다시 지정</button>`
         : `<p class="desc pub-all">지금은 <b>선수까지 모두</b> 가려요.</p><button class="icon-btn sm" id="mPubPick">선수 얼굴은 보이게 하기 · 코트·선수 지정</button>`}
       <div class="toggle-row">스코어보드 같이 넣기<button class="switch ${S.pub.scoreboard ? "on" : ""}" id="pubBoard" role="switch" aria-checked="${S.pub.scoreboard}" aria-label="공개용 영상에 스코어보드 넣기"></button></div>
-      ${S.meta.has_public && !S.publicJob ? `<video src="/api/videos/${S.vid}/stream?kind=public&v=${S.pubVer || 0}" controls playsinline preload="metadata" class="m-outv"></video>` : ""}
-      ${S.meta.has_public
-        ? `<a class="cta" href="/api/videos/${S.vid}/download/public.mp4"><span>공개용 영상 받기</span>${S.meta.public ? `<small>머리 ${S.meta.public.masked_heads.toLocaleString()}개 가림${S.meta.public.start_t ? ` · ${fmtTime(S.meta.public.start_t)}부터` : ""}</small>` : ""}</a>
-           <button class="icon-btn pub-dl" id="pubBtn" ${S.trackJob ? "disabled" : ""}>공개용 영상 다시 만들기</button>`
-        : `<button class="cta" id="pubBtn" ${S.trackJob ? "disabled" : ""}>${ready ? "공개용 영상 만들기" : "공개용 영상 만들기 (모두 가림)"}</button>`}
+      <button class="cta" id="pubBtn" ${S.trackJob || mBusy() ? "disabled" : ""}>${S.publicJob ? "얼굴 가리는 중…" : ready ? "이대로 공개용 저장하기" : "모두 가려서 공개용 저장하기"}</button>
     </section>`;
 }
 function mPubBind() {
@@ -2913,7 +2939,12 @@ function mPubBind() {
     S.pubPick = true; S.detFrame = -1; go(S.cpts.length || S.clines.length ? 2 : 1);
   });
   const b = $("#pubBoard"); if (b) b.onclick = () => { S.pub.scoreboard = !S.pub.scoreboard; b.classList.toggle("on", S.pub.scoreboard); b.setAttribute("aria-checked", S.pub.scoreboard); };
-  const pb = $("#pubBtn"); if (pb) pb.onclick = async () => { await mSaveNow(); startPublic(); };
+  const pb = $("#pubBtn"); if (pb) pb.onclick = async () => {
+    if (mBusy()) return;
+    pb.disabled = true; $("#mRender").disabled = true; $("#mPubOpen").disabled = true;
+    try { await mSaveNow(); } catch (e) { toast(e.message, true); renderMSave($("#view")); return; }
+    S.mDl = "public"; await startPublic(); renderMSave($("#view"));
+  };
   if ($("#pubPlayers")) renderPubPlayers();
   if (S.publicJob) pollPublic();
   if (S.trackJob) mPollTrack();
@@ -2958,19 +2989,27 @@ function mHlListHtml() {
     <p class="hint-s">${hl.length ? `모두 ${hl.length}개 · ${fmtTime(tot)} · 저장 화면에서 이어 붙인 영상으로 받아요` : "점수판도 그 시점 점수로 함께 들어가요"}</p>`;
 }
 async function mStartRender() {
-  try { await mSaveNow(); S.renderJob = await api(`/api/videos/${S.vid}/render`, { method: "POST" }); mPollRender(); }
-  catch (e) { toast(e.message, true); }
+  if (mBusy()) return;
+  $("#mRender").disabled = true; $("#mPubOpen").disabled = true;
+  try { await mSaveNow(); S.renderJob = await api(`/api/videos/${S.vid}/render`, { method: "POST" }); S.mDl = "overlay"; S.mPubOpen = false; renderMSave($("#view")); }
+  catch (e) { toast(e.message, true); renderMSave($("#view")); }
 }
 function mPollRender() {
+  if (!S.renderJob || mPollRender.on === S.renderJob.id) return;
+  mPollRender.on = S.renderJob.id;
   const tick = async () => {
-    if (!S.renderJob || S.step !== 8 || S.mstep !== 4) return;
+    if (!S.renderJob || S.step !== 8 || S.mstep !== 4) { mPollRender.on = null; return; }
     const b = $("#mRender");
     try {
       const j = await api(`/api/jobs/${S.renderJob.id}`);
-      if (b) { b.disabled = true; b.textContent = `점수 영상 만드는 중 ${Math.round(j.progress * 100)}%`; }
-      if (j.state === "done") { S.renderJob = null; S.meta.has_overlay = true; toast("점수 영상을 만들었어요"); renderMSave($("#view")); return; }
-      if (["error", "cancelled"].includes(j.state)) { S.renderJob = null; toast("점수 영상 만들기 실패: " + j.error, true); renderMSave($("#view")); return; }
-    } catch (e) { S.renderJob = null; toast(e.message, true); return; }
+      if (b) { b.disabled = true; const t = b.querySelector("b"); if (t) t.textContent = `원본 영상 만드는 중 ${Math.round(j.progress * 100)}%`; }
+      if (j.state === "done") {
+        S.renderJob = null; mPollRender.on = null; S.meta.has_overlay = true; renderMSave($("#view"));
+        if (S.mDl === "overlay") { S.mDl = null; mDownload("overlay"); toast("원본 영상을 만들었어요. 내려받기를 시작해요"); } else toast("원본 영상을 만들었어요");
+        return;
+      }
+      if (["error", "cancelled"].includes(j.state)) { S.renderJob = null; mPollRender.on = null; toast("원본 영상 만들기 실패: " + j.error, true); renderMSave($("#view")); return; }
+    } catch (e) { S.renderJob = null; mPollRender.on = null; toast(e.message, true); return; }
     setTimeout(tick, 1000);
   };
   tick();

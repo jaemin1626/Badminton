@@ -889,3 +889,18 @@ main.m-save{grid-template-columns:minmax(0,1fr) 380px;max-width:1180px}
 .tgt .tgt-how b{color:var(--ink)}
 .ptm circle.grab,.hnd circle.grab{fill:transparent;stroke:none;cursor:grab}
 .stage.picking .ptm circle.grab{cursor:grab}
+
+/* 직접 기록 · 영상 저장: 원본 / 공개용 중 하나 */
+.m-saves{display:grid;gap:10px;margin:4px 0 0}
+.m-save-opt{display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:14px 16px;border-radius:14px;border:1.5px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer;transition:.15s var(--ease);font:inherit}
+.m-save-opt:hover:not([disabled]){border-color:var(--court);background:color-mix(in srgb,var(--court) 6%,var(--panel))}
+.m-save-opt .ic{flex:0 0 42px;height:42px;border-radius:12px;display:grid;place-items:center;background:color-mix(in srgb,var(--court) 14%,var(--panel));color:var(--court)}
+.m-save-opt.pub .ic{background:color-mix(in srgb,var(--teamA) 14%,var(--panel));color:var(--teamA)}
+.m-save-opt .tx{display:flex;flex-direction:column;gap:2px;min-width:0}
+.m-save-opt .tx b{font-size:16px}
+.m-save-opt .tx small{font-size:12.5px;color:var(--muted)}
+.m-save-opt.open{border-color:var(--teamA);box-shadow:inset 0 0 0 1px var(--teamA)}
+.m-save-opt[disabled]{cursor:not-allowed;opacity:.6}
+.m-saves + .m-pub{margin-top:12px;padding:14px;border:1.5px solid var(--teamA);border-radius:14px;border-top-width:1.5px}
+.m-made{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;margin-top:12px;font-size:13px;color:var(--muted)}
+.m-made a{color:var(--court);font-weight:600}
