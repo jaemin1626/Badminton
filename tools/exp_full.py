@@ -32,7 +32,7 @@ from app import analysis as A, server_model as SM, state_net as N  # noqa: E402
 
 VIDS = ["20161110_match5", "20261108_match1", "20261108_match2", "20261108_match3", "20261108_match4", "20261114_match7",
         "20261114_match8", "20261114_match9", "match", "20261114_match10", "20261114_match11", "20261114_match12",
-        "20261120_match14"]
+        "20261120_match13", "20261120_match14"]
 OUT = ROOT / "data" / "generated" / "tmp" / "full"
 SHORT = 5.0   # s, 이보다 짧은 랠리 = 짧은 랠리
 
