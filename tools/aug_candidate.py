@@ -33,10 +33,19 @@ def main():
     ap.add_argument("--steps", type=int, default=1500)
     ap.add_argument("--config", default="all")
     ap.add_argument("--probs", default=str(X.OUT / "probs_all.npz"), help="영상 하나 빼고 낸 같은 설정 상태 확률")
+    ap.add_argument("--out", default=str(CAND), help="저장 폴더")
+    ap.add_argument("--exclude", default="", help="학습에서 뺄 영상 (쉼표)")
+    ap.add_argument("--with-lab", action="store_true", help="정식 분석 없는 라벨 영상(lab/)도 씀")
     a = ap.parse_args()
+    X.T.USE_LAB = a.with_lab
+    ex = set(filter(None, a.exclude.split(",")))
+    run(a, [v for v in X.load_data() if v["vid"] not in ex])
+
+
+def run(a, data):
+    CAND = Path(a.out)
     CAND.mkdir(parents=True, exist_ok=True)
     aug = X.CONFIGS[a.config]
-    data = X.load_data()
     vids = [v["vid"] for v in data]
     print("학습 영상", len(data), vids, flush=True)
 

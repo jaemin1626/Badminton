@@ -44,6 +44,11 @@ CONFIGS = {          # 증강 켜기: vflip 확률 · 속도 범위 · 잡음 �
     "noise": dict(vflip=0.0, speed=0.0, noise=0.5, jump=0.3),
     "all":   dict(vflip=0.5, speed=0.2, noise=0.5, jump=0.3),
     "focus": dict(vflip=0.0, speed=0.0, noise=0.0, jump=0.0, focus=0.5),   # 짧은 랠리 주변 구간을 절반 비율로
+    # 카메라 각도 증강: 관절 모양을 다른 카메라에서 본 것처럼 (세로 눌림·기울기·잡음·관절 빠짐)
+    "view":   dict(vflip=0.0, speed=0.0, noise=0.0, jump=0.0, view=0.8),
+    # 자세 가리기: 선수 자세(관절) 특징을 구간째 지워 움직임만으로도 판단하게
+    "pdrop":  dict(vflip=0.0, speed=0.0, noise=0.0, jump=0.0, pdrop=0.3),
+    "view_pd": dict(vflip=0.0, speed=0.0, noise=0.0, jump=0.0, view=0.8, pdrop=0.3),
 }
 
 
@@ -96,6 +101,48 @@ def aug_noise(x, rng, p_noise, p_jump):
     return _offset_apply(x, off)
 
 
+K0 = 9                # 관절 특징 시작 (kx 17 · ky 17 · ok 17)
+
+
+def aug_view(x, rng):
+    """다른 카메라 각도 흉내: 선수마다 관절 좌표(박스 기준)를 세로 눌림/늘림 · 가로 배율 · 기울기 · 비틀림으로 바꾸고
+    잡음과 관절 빠짐을 넣는다 (먼 쪽 선수는 더 심하게). 위치(m)·속도는 그대로"""
+    x = x.copy()
+    sy0 = rng.uniform(0.75, 1.2); sx0 = rng.uniform(0.85, 1.15)          # 카메라 높이 · 화면 비율 (영상 전체 공통)
+    th0 = np.deg2rad(rng.uniform(-8, 8)); sh0 = rng.uniform(-0.12, 0.12)
+    jit = rng.uniform(0, 0.03); pdj = rng.uniform(0, 0.2)
+    for pk in range(4):
+        far = pk < 2
+        sy = sy0 * rng.uniform(0.93, 1.07); sx = sx0 * rng.uniform(0.95, 1.05)
+        th = th0 + np.deg2rad(rng.uniform(-3, 3)); sh = sh0 + rng.uniform(-0.04, 0.04)
+        kx = x[:, pk, K0:K0 + 17]; ky = x[:, pk, K0 + 17:K0 + 34]; ok = x[:, pk, K0 + 34:K0 + 51] > 0.5
+        a, b = kx * sx + sh * ky * sy, ky * sy
+        c, s_ = np.cos(th), np.sin(th)
+        nx, ny = c * a - s_ * b, s_ * a + c * b
+        f = 2.0 if far else 1.0
+        nx = nx + rng.normal(0, jit * f, nx.shape); ny = ny + rng.normal(0, jit * f, ny.shape)
+        drop = rng.random(ok.shape) < pdj * f
+        ok2 = ok & ~drop
+        x[:, pk, K0:K0 + 17] = np.where(ok2, nx, 0); x[:, pk, K0 + 17:K0 + 34] = np.where(ok2, ny, 0)
+        x[:, pk, K0 + 34:K0 + 51] = ok2
+        hr = x[:, pk, 8]                                                 # 키 비율도 살짝 흔들림
+        x[:, pk, 8] = np.where(hr > 0, hr * (1 + rng.normal(0, 0.03 * f, hr.shape)), 0)
+    return x
+
+
+def aug_pdrop(x, rng, p):
+    """선수마다 확률 p 로 자세 특징(관절)을 지움: 절반은 구간 전체, 절반은 1~6초 구간"""
+    x = x.copy()
+    for pk in range(4):
+        if rng.random() < p:
+            if rng.random() < 0.5:
+                a, b = 0, len(x)
+            else:
+                a = rng.integers(0, len(x)); b = a + rng.integers(15, 90)
+            x[a:b, pk, K0:K0 + 51] = 0
+    return x
+
+
 # ---------------------------------------------------------------- 학습 (tools/state_model.train 과 같은 설정 + 증강)
 
 def train(vids, dev, aug: dict, steps=1500, crop=600, seed=0, player_drop=0.15, ch=64, drop=0.2, k=4):
@@ -130,6 +177,10 @@ def train(vids, dev, aug: dict, steps=1500, crop=600, seed=0, player_drop=0.15, 
                 x = aug_vflip(x)
             if aug["noise"] or aug["jump"]:
                 x = aug_noise(x, rng, aug["noise"], aug["jump"])
+            if aug.get("view") and rng.random() < aug["view"]:
+                x = aug_view(x, rng)
+            if aug.get("pdrop"):
+                x = aug_pdrop(x, rng, aug["pdrop"])
             if player_drop:
                 x = x.copy()
                 for pk in range(4):
@@ -168,7 +219,7 @@ def score_video(v, P, clf, final: bool):
 
 
 def load_data(only=None):
-    data = T.build({}, ROOT / "data" / "video_train_cache.pkl", only)
+    data = T.build({}, ROOT / "data" / ("video_train_cache_lab.pkl" if T.USE_LAB else "video_train_cache.pkl"), only)
     SM4.POS_HALF = 1.2
     for v in data:
         v["marks"] = V.truth(v["vid"], v)
@@ -224,8 +275,10 @@ def main():
     ap.add_argument("--steps", type=int, default=1500)
     ap.add_argument("--seed0", type=int, default=0, help="시드 시작 번호 (다른 시드로 다시 돌릴 때)")
     ap.add_argument("--tag", default="", help="결과 파일 이름 꼬리 (동시에 여러 개 돌릴 때)")
+    ap.add_argument("--with-lab", action="store_true", help="정식 분석 없는 라벨 영상(lab/)도 씀 (match10·11·12)")
     ap.add_argument("--check-prod", action="store_true", help="운영 모델(state_model.pt · serve_clf.json)로 점수 → 기준선 재현 확인")
     a = ap.parse_args()
+    T.USE_LAB = a.with_lab
     OUT.mkdir(parents=True, exist_ok=True)
     data = load_data()
     print("영상", len(data), [v["vid"] for v in data], flush=True)

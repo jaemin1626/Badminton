@@ -36,6 +36,7 @@ from app import analysis as A, server_model as SM  # noqa: E402
 import video_server_test as V  # noqa: E402
 
 LABELS = ROOT / "data" / "labels"
+USE_LAB = False   # True: 정식 분석이 없는 영상은 라벨 쪽 설정·추적(lab/config.json · lab/tracks.npz)으로 대신 씀
 WEIGHTS = ROOT / "app" / "assets" / "serve_weights.json"
 FEATS = ["w_form", "w_xc", "w_pdx", "w_dnet", "w_pose", "w_onset"]
 
@@ -59,12 +60,10 @@ def videos(over: dict, only=None):
         if only and vid not in only:
             continue
         d = M.DATA / vid
-        if not (d / "match.json").exists():
-            continue
-        trp = Path(over.get(vid) or d / "tracks.npz")
-        if not trp.exists():
-            continue
-        out.append((vid, trp))
+        if (d / "match.json").exists() and Path(over.get(vid) or d / "tracks.npz").exists():
+            out.append((vid, Path(over.get(vid) or d / "tracks.npz")))
+        elif USE_LAB and (d / "lab" / "config.json").exists() and (d / "lab" / "tracks.npz").exists():
+            out.append((vid, d / "lab" / "tracks.npz"))
     return out
 
 
@@ -81,7 +80,8 @@ def build(over: dict, cache: Path, only=None):
     data = []
     for vid, trp in videos(over, only):
         d = M.DATA / vid
-        cfg = json.load(open(d / "match.json")); setup, sides = M._setup_from(cfg)
+        cfg = json.load(open(d / "match.json" if (d / "match.json").exists() else d / "lab" / "config.json"))
+        setup, sides = M._setup_from(cfg)
         marks = V.truth(vid, {"setup": setup, "sides": sides})
         tr = A.load_tracks(trp)
         c = A.find_serves(tr, cfg.get("match", {}).get("mode", "doubles"))
@@ -195,11 +195,14 @@ def main():
     ap.add_argument("--tracks", action="append", default=[], help="영상=추적.npz")
     ap.add_argument("--vw", type=int, default=3, help="모델 학습 때 영상 서브를 몇 배로 셀지")
     ap.add_argument("--videos", default="", help="쓸 영상 (쉼표). 비우면 정답 있는 영상 전부")
+    ap.add_argument("--with-lab", action="store_true", help="정식 분석 없는 라벨 영상(lab/)도 씀 (match10·11·12)")
     a = ap.parse_args()
     over = dict(s.split("=", 1) for s in a.tracks)
     print("서브 후보·정답 짝 만들기")
     only = set(filter(None, a.videos.split(",")))
-    data = build(over, ROOT / "data" / "video_train_cache.pkl", only)   # 영상·추적·코드가 그대로면 다시 안 찾음
+    global USE_LAB
+    USE_LAB = a.with_lab
+    data = build(over, ROOT / "data" / ("video_train_cache_lab.pkl" if USE_LAB else "video_train_cache.pkl"), only)   # 영상·추적·코드가 그대로면 다시 안 찾음
     vids = [v["vid"] for v in data]
 
     # ---- 알고리즘
