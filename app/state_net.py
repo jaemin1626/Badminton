@@ -213,6 +213,45 @@ def clf_proba(X: np.ndarray, clf) -> np.ndarray:
     return 1 / (1 + np.exp(-(((X - mu) / sd) @ w + b)))
 
 
+TCN_ADD_PS = 0.4      # 규칙이 놓친 서브를 상태 모델로 더할 때: 서브 상태 확률이 이 이상
+TCN_ADD_RALLY = 2.0   #   그 뒤 랠리가 이 초 이상 이어짐
+TCN_ADD_GAP = 3.0     #   기존 후보와 이 초 이상 떨어짐
+IN_RALLY = 0.9        # 후보 정지 앞뒤 구간 '랠리' 확률 평균이 이 이상이면 랠리 한가운데 (점수 계산이 서브로 못 씀, 확률도 아주 낮을 때만)
+
+
+def tcn_extra(tr: dict, cands: list, t: np.ndarray, P: np.ndarray) -> list:
+    """규칙(find_serves)이 놓쳤지만 상태 모델이 확실히 서브(뒤에 랠리)로 본 곳 → 새 서브 후보.
+    느슨한 규칙(1명 흔들림 허용)으로 그 근처 후보가 있으면 그것을 쓰고(서버 쪽 단서 있음), 없으면 쪽을 모르는 후보(p_near 0.5)."""
+    A = _A()
+    ev = [e for e in decode(t, viterbi(t, P)) if e["end"] is not None and e["end"] - e["t"] >= TCN_ADD_RALLY]
+    have = [(c.get("t_still", c["t"]), max(c["t"], c.get("t_end", c["t"]))) for c in cands]
+    new, rel = [], None
+    for e in ev:
+        m = np.abs(t - e["t"]) <= 1.0
+        if not m.any() or P[m, SERVE].max() < TCN_ADD_PS:
+            continue
+        if any(a - TCN_ADD_GAP <= e["t"] <= b + TCN_ADD_GAP for a, b in have):
+            continue
+        if rel is None:
+            import dataclasses
+            rel = A.find_serves(tr, "doubles", dataclasses.replace(A.Params(), still_allow=1, rescue_gap=0, keep_alt=0.0))
+        near = [c for c in rel if abs(c["t"] - e["t"]) <= 2.0 and not c.get("no_rally")]
+        if near:
+            c = dict(min(near, key=lambda c: abs(c["t"] - e["t"])))
+        else:
+            i = int(np.argmin(np.abs(tr["t"] - e["t"])))
+            c = {"t": round(e["t"], 3), "t_still": round(e["t"] - 0.5, 3), "t_end": round(e["t"] + 0.3, 3),
+                 "frame": int(tr["frames"][i]), "frame_still": int(tr["frames"][i]), "p_near": 0.5, "view": 0.0, "pre_rally": 0.0}
+        c["rescued"] = True; c["tcn"] = True
+        new.append(c); have.append((c.get("t_still", c["t"]), max(c["t"], c.get("t_end", c["t"]))))
+    return new
+
+
+def in_rally(t: np.ndarray, P: np.ndarray, c: dict, pad: float = 1.0) -> bool:
+    m = (t >= c.get("t_still", c["t"]) - pad) & (t <= max(c["t"], c.get("t_end", c["t"])) + pad)
+    return bool(m.any() and P[m, RALLY].mean() >= IN_RALLY)
+
+
 def add_p_serve(tr: dict, cands: list, pad: float = 0.5, tol: float = 1.5) -> bool:
     """서브 후보마다
     p_state   = (정지 시작 − pad ~ 서브 시각·정지 끝 + pad) 안 '서브' 상태 확률 최대
@@ -223,11 +262,15 @@ def add_p_serve(tr: dict, cands: list, pad: float = 0.5, tol: float = 1.5) -> bo
     if r is None:
         return False
     t, P = r
+    extra = tcn_extra(tr, cands, t, P)          # 규칙이 놓친 서브를 상태 모델로 더함 (확실한 것만)
+    if extra:
+        cands.extend(extra); cands.sort(key=lambda c: c["t"])
     X = cand_feats(t, P, cands, pad)
     clf = load_clf()
     pc = clf_proba(X, clf) if clf is not None and len(cands) else X[:, 0]
     for c, x, q in zip(cands, X, pc):
         c["p_state"] = round(float(x[0]), 3); c["p_serve"] = round(float(q), 3)
+        c["in_rally"] = in_rally(t, P, c)
     ev = decode(t, viterbi(t, P))
     used = set()
     for c in sorted(cands, key=lambda c: -c["p_state"]):   # 확률 높은 후보부터 가까운 모델 서브와 1:1

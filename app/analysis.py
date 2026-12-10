@@ -1204,6 +1204,7 @@ ROLE_W: dict = {"rcv": ([0.579, 3.547, -4.392, 0.765, 0.627, -3.940], -1.164),
 ODD_REL = 0.3        # 이상한 박스(평소 키와 크게 다름)일 때 칸 판정 믿음 배율
 PS_W = 1.5          # 상태 모델 서브 확률(p_serve) 무게: 쓰면 PS_W·log p, 빼면 PS_W·log(1−p)
 PS_MIN = 0.02       # 확률을 이보다 작게는 안 씀 (한 후보가 흐름 전체를 막지 않게)
+PS_BLOCK = 0.02     # 랠리 한가운데(in_rally) 후보가 서브 확률도 이보다 낮으면 서브로 아예 안 씀 (최종 점수 맞추기용으로도)
 SKIP_COST = 4.0      # 최종 점수에 맞추려고 서브 하나를 '가짜'로 뺄 때 log-확률 감점 (짝/홀 어긋남 하나보다 크게)
 PARITY_PENALTY = 2.2   # 서브 위치가 점수 짝/홀과 다를 때 log-확률 감점
 ALT_NEED_FINAL = True  # 예비 후보(alt)는 최종 점수가 있을 때만 후보로 (없으면 가짜만 늘었음)
@@ -1404,6 +1405,8 @@ def _score_events(events: list, setup: dict, sides: dict):
                 teams = [ev["override"]] if ev.get("override") else ["A", "B"]
             if (fin or soft(ev)) and kind == "serve" and not ev.get("override") and not ev.get("confirmed") and not ev.get("start_mark"):
                 teams = teams + ["X"]
+                if soft(ev) and ev.get("in_rally") and float(ev["p_serve"]) < PS_BLOCK:
+                    teams = ["X"]
             for team in teams:
                 if team == "X":   # 이 서브는 가짜로 보고 건너뜀. 직전까지 랠리가 이어지던 정지면 덜 감점
                     l2 = lp - SKIP_COST + 3.0 * min(max((float(ev.get("pre_rally") or 0) - 0.3) / 0.3, 0.0), 1.0)
