@@ -82,9 +82,3 @@ Windows · 집 PC 설치는 [`docs/home_pc_setup.md`](docs/home_pc_setup.md) 참
 .venv/bin/python tools/retrain_all.py                 # 학습 · 채점 · 기준 비교
 .venv/bin/python tools/state_img_train.py --out <폴더>  # 상태 모델 (b)
 ```
-
-## 문서
-
-- [`HANDOFF.md`](HANDOFF.md) — 구현 상세
-- [`docs/home_pc_setup.md`](docs/home_pc_setup.md) — 설치 · 외부 공개
-- [`docs/service_design.md`](docs/service_design.md) — 서비스 운영 설계
