@@ -823,7 +823,17 @@ def analyze(vid: str):
         job.stage(2, 0.9, "서브 장면 확인 (상태 모델)")
         try:
             from . import state_net as SN
-            SN.add_p_serve(tr, cands)
+            scene = None
+            if SN.IMG_MODEL.exists():   # 화면 이미지 특징 (DINOv2) — 실패하면 관절 모델만
+                try:
+                    from . import scene as SC
+                    job.stage(2, 0.75, "화면 장면 특징 뽑는 중 (이미지 모델)")
+                    scene = SC.load_or_embed(str(source_path(d)), d / "scene.npz",
+                                             lambda p: job.stage(2, 0.75 + 0.15 * p, "화면 장면 특징 뽑는 중 (이미지 모델)"), job.stop)
+                except Exception:   # noqa: BLE001
+                    traceback.print_exc()
+            job.stage(2, 0.9, "서브 장면 확인 (상태 모델)")
+            SN.add_p_serve(tr, cands, scene=scene)
         except Exception:   # noqa: BLE001  모델이 없거나 실패하면 예전처럼 규칙만
             traceback.print_exc()
         for i, c in enumerate(cands):

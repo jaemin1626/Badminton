@@ -986,6 +986,7 @@ class Match:
         self.started = False
         self.server = s.get("first", "A")
         self.over = False
+        self.last_t = None     # 직전에 센 서브 시각 (너무 붙은 두 서브를 둘 다 세지 않게)
         self.last_box = None   # 직전에 센 서브의 (서브 팀, 확실한 칸) — 같은 팀 연속 서브가 같은 칸인지 보는 데
         # 코트 교대 시각(초) 목록. None이면 규칙대로 점수(11·13점 등)로 바꾼다
         sw = s.get("switch_times")
@@ -1204,6 +1205,7 @@ ROLE_W: dict = {"rcv": ([0.579, 3.547, -4.392, 0.765, 0.627, -3.940], -1.164),
 ODD_REL = 0.3        # 이상한 박스(평소 키와 크게 다름)일 때 칸 판정 믿음 배율
 PS_W = 1.5          # 상태 모델 서브 확률(p_serve) 무게: 쓰면 PS_W·log p, 빼면 PS_W·log(1−p)
 PS_MIN = 0.02       # 확률을 이보다 작게는 안 씀 (한 후보가 흐름 전체를 막지 않게)
+MIN_GAP = 6.0       # 센 서브 둘이 이보다 가까우면 둘 다 셀 수 없음 (정답 15개 영상의 최소 간격 6.7초)
 PS_BLOCK = 0.02     # 랠리 한가운데(in_rally) 후보가 서브 확률도 이보다 낮으면 서브로 아예 안 씀 (최종 점수 맞추기용으로도)
 SKIP_COST = 4.0      # 최종 점수에 맞추려고 서브 하나를 '가짜'로 뺄 때 log-확률 감점 (짝/홀 어긋남 하나보다 크게)
 PARITY_PENALTY = 2.2   # 서브 위치가 점수 짝/홀과 다를 때 log-확률 감점
@@ -1394,6 +1396,10 @@ def _score_events(events: list, setup: dict, sides: dict):
         ev = evs[i]
         left = n_serves_left[j + 1]
         nxt = {}
+        t_next = evs[active[j + 1]]["t"] if j + 1 < len(active) else None
+
+        def recent(mm):   # 다음 서브와 너무 붙은 직전 서브 시각 (상태 합칠 때 구분용)
+            return mm.last_t if (t_next is not None and mm.last_t is not None and t_next - mm.last_t < MIN_GAP) else None
         for lp, m, ch in beam:
             m.at_time(ev["t"])
             kind = ev.get("kind", "serve")
@@ -1407,6 +1413,9 @@ def _score_events(events: list, setup: dict, sides: dict):
                 teams = teams + ["X"]
                 if soft(ev) and ev.get("in_rally") and float(ev["p_serve"]) < PS_BLOCK:
                     teams = ["X"]
+            if (kind == "serve" and m.last_t is not None and ev["t"] - m.last_t < MIN_GAP and not ev.get("override")
+                    and not ev.get("confirmed") and not ev.get("start_mark")):
+                teams = ["X"]   # 직전에 센 서브와 너무 붙음 → 둘 중 하나만 (어느 쪽인지는 빔이 고름)
             for team in teams:
                 if team == "X":   # 이 서브는 가짜로 보고 건너뜀. 직전까지 랠리가 이어지던 정지면 덜 감점
                     l2 = lp - SKIP_COST + 3.0 * min(max((float(ev.get("pre_rally") or 0) - 0.3) / 0.3, 0.0), 1.0)
@@ -1416,7 +1425,7 @@ def _score_events(events: list, setup: dict, sides: dict):
                         l2 = lp - RESCUE_SKIP
                     elif weak(ev):
                         l2 = lp - NO_RALLY_SKIP
-                    k = _state_key(m) + (len(ch),)
+                    k = _state_key(m) + (len(ch), recent(m))
                     if not feasible(m, left):
                         continue
                     if k not in nxt or nxt[k][0] < l2:
@@ -1430,6 +1439,8 @@ def _score_events(events: list, setup: dict, sides: dict):
                         mm.point(team)
                     mm.started = True
                     mm.server = team
+                    if not ev.get("start_mark"):
+                        mm.last_t = ev["t"]
                     l2 = lp + (_ev_loglik(ev, mm, team) if not ev.get("override") else 0.0) - (NO_RALLY_USE if weak(ev) else 0.0)
                     sb = _sure_box(ev, mm.side[team])
                     if SAME_BOX_PEN > 0 and sb is not None and m.last_box == (team, sb) and not ev.get("override"):
@@ -1437,7 +1448,7 @@ def _score_events(events: list, setup: dict, sides: dict):
                     mm.last_box = (team, sb) if sb is not None else None
                     if soft(ev):
                         l2 += PS_W * math.log(max(float(ev["p_serve"]), PS_MIN))
-                k = _state_key(mm) + ((len(ch),) if fin else ())
+                k = _state_key(mm) + ((len(ch),) if fin else ()) + (recent(mm),)
                 if not feasible(mm, left):
                     continue
                 if k not in nxt or nxt[k][0] < l2:

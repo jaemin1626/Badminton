@@ -17,6 +17,7 @@ W, L, NET = 6.1, 13.4, 6.7
 FLIP = [0, 2, 1, 4, 3, 6, 5, 8, 7, 10, 9, 12, 11, 14, 13, 16, 15]   # COCO 좌우 바꾸기
 WAIT, READY_S, SERVE, RALLY = range(4)
 MODEL = Path(__file__).parent / "assets" / "state_model.pt"
+IMG_MODEL = Path(__file__).parent / "assets" / "state_img.pt"   # 이미지도 보는 상태 모델 (tools/state_img_train.py). 있으면 MODEL 과 평균
 CLF = Path(__file__).parent / "assets" / "serve_clf.json"   # 서브 후보 판별기 (tools/serve_clf.py: 규칙이 잡은 가짜 후보로 학습)
 CLF_NAMES = ["p_serve", "log_p", "준비", "뒤 랠리", "앞 랠리", "정지 길이", "pre_rally", "view", "팀 확신", "예비", "no_rally",
              "앞 간격", "뒤 간격"]
@@ -99,6 +100,49 @@ class TCN(nn.Module):
         return o[:, 0] if self.k == 1 else o    # [B,T] logit · [B,K,T]
 
 
+class TCNImg(TCN):
+    """TCN + 화면 이미지 특징(DINOv2 CLS, 영상 평균 뺌·표준화) 한 갈래를 더함"""
+    def __init__(self, fin: int, ch: int = 64, drop: float = 0.2, k: int = 4, dimg: int = 384):
+        super().__init__(fin, ch=ch, drop=drop, k=k)
+        self.img = nn.Sequential(nn.Dropout(0.3), nn.Linear(dimg, ch), nn.GELU(), nn.Dropout(drop), nn.Linear(ch, ch))
+
+    def forward(self, x, im):                  # x [B,T,4,F] · im [B,T,384]
+        B, Tn, P, Fn = x.shape
+        z = self.player(x).reshape(B, Tn, -1).transpose(1, 2)
+        z = self.inp(z) + self.img(im).transpose(1, 2)
+        for b in self.blocks:
+            z = z + b(z)
+        return self.out(z)
+
+
+def img_feats(t: np.ndarray, scene: dict, mu: np.ndarray, sd: np.ndarray):
+    """상태 모델 시각 t 에 맞춘 이미지 특징 (원본, 좌우 반전). 영상 평균을 빼고 학습 때 평균·표준편차로 맞춤"""
+    st = np.asarray(scene["t"], np.float64)
+    idx = np.clip(np.searchsorted(st, t), 0, len(st) - 1)
+    e, ef = np.asarray(scene["emb"], np.float32), np.asarray(scene["emb_flip"], np.float32)
+    c = e.mean(0)
+    return (((e - c)[idx] - mu) / sd).astype(np.float32), (((ef - c)[idx] - mu) / sd).astype(np.float32)
+
+
+@torch.no_grad()
+def predict_img(m, x: np.ndarray, im: np.ndarray, im_f: np.ndarray, dev) -> np.ndarray:
+    f = lambda a, b: torch.softmax(m(torch.tensor(a[None], device=dev), torch.tensor(b[None], device=dev)), 1)[0].T.cpu().numpy()
+    return (f(x, im) + f(flip_x(x), im_f)) / 2
+
+
+@lru_cache(maxsize=1)
+def load_img():
+    """이미지 상태 모델 묶음 → ([TCNImg], mu, sd) (없으면 None)"""
+    if not IMG_MODEL.exists():
+        return None
+    z = torch.load(IMG_MODEL, map_location="cpu", weights_only=False)
+    ms = []
+    for sd_ in z["models"]:
+        m = TCNImg(z["fin"], ch=z.get("ch", 64), k=z.get("k", 4))
+        m.load_state_dict(sd_); m.eval(); ms.append(m)
+    return ms, np.asarray(z["mu"], np.float32), np.asarray(z["sd"], np.float32)
+
+
 @torch.no_grad()
 def predict(m, x: np.ndarray, dev) -> np.ndarray:
     """k=1: [T] 서브 확률 · k=4: [T,4] 상태 확률 (좌우 뒤집은 것과 평균)"""
@@ -124,13 +168,20 @@ def load():
     return ms
 
 
-def state_probs(tr: dict):
-    """추적 결과 → (t[T], P[T,4]) 상태 확률 (모델 여러 개 평균). 모델이 없으면 None"""
+def state_probs(tr: dict, scene: dict | None = None):
+    """추적 결과 → (t[T], P[T,4]) 상태 확률 (모델 여러 개 평균). 모델이 없으면 None.
+    화면 특징(scene)과 이미지 상태 모델이 있으면 관절 모델 확률과 이미지 모델 확률을 반씩 평균"""
     ms = load()
     if not ms:
         return None
     x, t = frame_feats(tr)
-    return t, np.mean([predict(m, x, torch.device("cpu")) for m in ms], 0)
+    dev = torch.device("cpu")
+    P = np.mean([predict(m, x, dev) for m in ms], 0)
+    mi = load_img() if scene is not None and len(scene.get("t", [])) else None
+    if mi is not None:
+        im, im_f = img_feats(t, scene, mi[1], mi[2])
+        P = (P + np.mean([predict_img(m, x, im, im_f, dev) for m in mi[0]], 0)) / 2
+    return t, P
 
 
 def viterbi(t: np.ndarray, P: np.ndarray, mins=(0.3, 0.3, 0.6, 1.0), switch=4.0):
@@ -252,13 +303,13 @@ def in_rally(t: np.ndarray, P: np.ndarray, c: dict, pad: float = 1.0) -> bool:
     return bool(m.any() and P[m, RALLY].mean() >= IN_RALLY)
 
 
-def add_p_serve(tr: dict, cands: list, pad: float = 0.5, tol: float = 1.5) -> bool:
+def add_p_serve(tr: dict, cands: list, pad: float = 0.5, tol: float = 1.5, scene: dict | None = None) -> bool:
     """서브 후보마다
     p_state   = (정지 시작 − pad ~ 서브 시각·정지 끝 + pad) 안 '서브' 상태 확률 최대
     p_serve   = 진짜 서브일 확률. 판별기(serve_clf.json, 정답 영상의 가짜 후보로 학습)가 있으면 그 값, 없으면 p_state
     rally_end = 상태 열(Viterbi)에서 이 후보에 짝지은 서브 뒤 랠리가 끝난 시각 (점수를 랠리 끝에 올리는 데 씀)
     모델 없으면 False"""
-    r = state_probs(tr)
+    r = state_probs(tr, scene)
     if r is None:
         return False
     t, P = r

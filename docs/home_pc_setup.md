@@ -15,6 +15,7 @@
   - `Models/PoseEstimation/bpe.alphapose_resnet50_se.i192x256.db.v0.5.1.onnx` (162MB)
   - (선택) `Models/Detector/detect_prune.i1120x640.onnx` (37MB, 가벼운 검출 모델 실험용)
   - `app/assets/*` (상태 모델 · 판별기 등)은 git 에 들어 있어서 따로 안 챙겨도 됨
+  - 화면 이미지 모델 DINOv2(약 90MB)도 안 챙겨도 됨 — 집 PC 에서 처음 쓸 때 인터넷으로 자동 다운로드 (아래 2-1 에서 미리 받기)
 - [ ] **시험용 경기 영상 1~2개** (예: `data/videos/20261120_match14.mp4` 원본). `data/` 는 git 에 없음
 
 ## 1. 집 PC 준비
@@ -48,6 +49,22 @@ $env:BADMINTON_GPU="0"; .venv\Scripts\uvicorn app.main:app --host 0.0.0.0 --port
 ```
 - Windows 에서는 아직 한 번도 돌려 보지 않았다. 오류가 나면 메시지를 그대로 가져올 것.
 - `run.sh` 는 bash 용이라 Windows 에서는 위 마지막 줄처럼 직접 실행.
+
+### 2-1. 화면 이미지 모델(DINOv2) 미리 받기 (권장)
+분석 때 상태 모델이 화면 이미지도 본다 (`app/scene.py`, `app/assets/state_img.pt`). 이때 쓰는 DINOv2 ViT-S/14
+(Apache 2.0, 가중치 약 88MB + 코드 약 5MB)는 git 에 넣지 않고 처음 쓸 때 torch.hub 가 GitHub 에서 받아
+`~/.cache/torch/hub` (Windows: `C:\Users\<이름>\.cache\torch\hub`) 에 저장한다. 첫 분석이 느려지지 않게 미리 받아 두기:
+```bash
+# Linux
+.venv/bin/python -c "import torch; torch.hub.load('facebookresearch/dinov2', 'dinov2_vits14', trust_repo=True); print('DINOv2 준비됨')"
+```
+```powershell
+# Windows
+.venv\Scripts\python -c "import torch; torch.hub.load('facebookresearch/dinov2', 'dinov2_vits14', trust_repo=True); print('DINOv2 준비됨')"
+```
+- 한 번 받으면 다음부터는 인터넷 없이 돈다.
+- 받기에 실패해도 분석은 멈추지 않는다 — 이미지 없이 관절 모델만으로 점수를 낸다 (서버 로그에 오류가 남음).
+- 영상마다 화면 특징을 `data/videos/<영상>/scene.npz` 에 저장해 두므로, 같은 영상을 다시 분석할 때는 다시 뽑지 않는다.
 
 ### 동작 확인
 - `http://localhost:8000/api/health` → `"detector": true, "pose": true`, providers 에 `CUDAExecutionProvider` 가 있어야 GPU 로 도는 것
@@ -159,6 +176,7 @@ cloudflared tunnel --url http://localhost:8000
 | 작업 | 자원 |
 |---|---|
 | AI 분석(검출 · 자세 · 추적), 공개용 모자이크 | **GPU** (한 번에 하나씩 줄 서서) |
+| 화면 이미지 특징 (DINOv2, 1초 3장) | **GPU** (없으면 CPU, 느림). 회사 A100 기준 영상 10분당 30초~1분 |
 | 서브 판정 · 상태 모델 · 점수 계산 · 움직임 분석 | CPU |
 | 점수 영상 · 하이라이트 영상 인코딩 | CPU (동시에 2개) |
 | 경기 리포트 카드 · 유튜브 챕터 | 사용자 브라우저 |
