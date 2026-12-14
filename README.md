@@ -102,7 +102,9 @@ python3.12 -m venv .venv && .venv/bin/pip install -r requirements.txt
 ./run.sh 8000 0        # → http://localhost:8000
 ```
 
-- 사람 검출 · 자세 추정 모델(ONNX)은 용량 때문에 git에 없어요. `Models/` 아래에 따로 넣어 주세요.
+> ⚠️ **모델 파일은 제공하지 않아요.** 이 저장소에는 코드만 있고, AI 분석에 필요한 사람 검출 · 자세 추정 모델(`Models/` 폴더)은 포함되어 있지 않습니다.
+> 모델 없이 실행하면 **직접 기록**과 **점수판 영상** 만들기는 쓸 수 있지만, **AI 자동 분석**과 **공개용 얼굴 모자이크**는 동작하지 않아요.
+
 - NVIDIA GPU가 있으면 분석이 훨씬 빨라요. Windows · 집 PC 설치는 [`docs/home_pc_setup.md`](docs/home_pc_setup.md)를 참고하세요.
 
 <details>
