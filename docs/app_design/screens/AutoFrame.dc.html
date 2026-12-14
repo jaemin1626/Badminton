@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>프레임 선택</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Noto+Sans+KR:wght@400;500;700;900&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+button,input{font-family:inherit}
+a{color:#c6f432;text-decoration:none}a:hover{color:#dcff6a}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; box-sizing: border-box; background: #0d1512; color: #eef3ee; font-family: 'Noto Sans KR', sans-serif; display: flex; flex-direction: column; position: relative; overflow: hidden">
+  <header style="display: flex; align-items: center; gap: 6px; padding: 20px 12px 4px">
+    <a href="Mode.dc.html" aria-label="뒤로" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; color: #eef3ee"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"></path></svg></a>
+    <span style="font-size: 16px; font-weight: 700; flex: 1">AI 분석</span>
+    <button style="height: 34px; padding: 0 12px; border-radius: 10px; border: 1px solid #2c3f35; background: transparent; color: #b5c4bb; font-size: 12px">방식 바꾸기</button>
+  </header>
+  <div style="padding: 0 20px">
+    <div style="display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px"><div style="height: 4px; border-radius: 2px; background: #c6f432"></div><div style="height: 4px; border-radius: 2px; background: #23332b"></div><div style="height: 4px; border-radius: 2px; background: #23332b"></div><div style="height: 4px; border-radius: 2px; background: #23332b"></div><div style="height: 4px; border-radius: 2px; background: #23332b"></div><div style="height: 4px; border-radius: 2px; background: #23332b"></div></div>
+    <div style="font-size: 11px; color: #9fb0a6; margin-top: 6px">1 / 6 · 프레임 선택 → 코트 → 선수 → 경기 설정 → 분석 → 결과</div>
+  </div>
+
+  <h1 style="margin: 18px 20px 4px; font-size: 22px; font-weight: 900">기준 장면 고르기</h1>
+  <p style="margin: 0 20px 12px; font-size: 13px; line-height: 1.55; color: #9fb0a6">코트 라인이 잘 보이고 선수 4명이 모두 코트 안에 서 있는 장면을 골라 주세요. 서브 직전 장면이 가장 좋아요.</p>
+
+  <div style="margin: 0 12px; height: 206px; border-radius: 16px; background: #2b5f44; position: relative; overflow: hidden">
+    <svg width="366" height="206" viewBox="0 0 366 206" fill="none" aria-hidden="true" style="position: absolute; inset: 0"><path d="M0 0h366v38H0z" fill="#1c3a2b"></path><path d="M118 42h130l64 164H54z" fill="#2f7a52" stroke="#eef6f0" stroke-width="2"></path><path d="M183 42v164M84 118h198M108 66h150M66 172h234" stroke="#eef6f0" stroke-width="1.3"></path>
+      <g fill="#0d1512" opacity="0.55"><circle cx="150" cy="64" r="5"></circle><rect x="144" y="70" width="12" height="20" rx="5"></rect><circle cx="212" cy="74" r="5"></circle><rect x="206" y="80" width="12" height="20" rx="5"></rect><circle cx="130" cy="140" r="7"></circle><rect x="122" y="148" width="16" height="28" rx="6"></rect><circle cx="236" cy="150" r="7"></circle><rect x="228" y="158" width="16" height="28" rx="6"></rect></g></svg>
+    <span style="position: absolute; right: 8px; top: 8px; font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 6px; background: rgba(0,0,0,0.7); font-variant-numeric: tabular-nums">{{timeText}}</span>
+  </div>
+
+  <div style="margin: 14px 20px 0">
+    <div style="position: relative; height: 28px; display: flex; align-items: center">
+      <div style="position: absolute; left: 0; right: 0; height: 6px; border-radius: 3px; background: #23332b"></div>
+      <div style="position: absolute; left: 0; width: {{pct}}%; height: 6px; border-radius: 3px; background: #c6f432"></div>
+      <div style="position: absolute; left: calc({{pct}}% - 11px); width: 22px; height: 22px; border-radius: 11px; background: #eef3ee; border: 3px solid #c6f432; box-sizing: border-box"></div>
+    </div>
+    <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 10px">
+      <button onClick="{{back1s}}" style="height: 44px; border-radius: 12px; border: 1px solid #2c3f35; background: #131d18; color: #eef3ee; font-size: 13px">−1초</button>
+      <button onClick="{{back1f}}" style="height: 44px; border-radius: 12px; border: 1px solid #2c3f35; background: #131d18; color: #eef3ee; font-size: 13px">−1프레임</button>
+      <button onClick="{{fwd1f}}" style="height: 44px; border-radius: 12px; border: 1px solid #2c3f35; background: #131d18; color: #eef3ee; font-size: 13px">+1프레임</button>
+      <button onClick="{{fwd1s}}" style="height: 44px; border-radius: 12px; border: 1px solid #2c3f35; background: #131d18; color: #eef3ee; font-size: 13px">+1초</button>
+    </div>
+  </div>
+
+  <div style="position: absolute; left: 20px; right: 20px; bottom: 28px">
+    <a href="AutoCourt.dc.html" style="height: 56px; border-radius: 16px; background: #c6f432; color: #0d1512; font-weight: 700; font-size: 16px; display: flex; align-items: center; justify-content: center">이 프레임으로 · 코트 지정</a>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(p) { super(p); this.state = { f: 420 }; }
+  renderVals() {
+    const fps = 30, total = 23 * 60 * fps + 41 * fps, f = this.state.f;
+    const mv = (d) => () => this.setState({ f: Math.max(0, Math.min(total, f + d)) });
+    const s = f / fps, mm = Math.floor(s / 60), ss = (s % 60).toFixed(1).padStart(4, '0');
+    return {
+      timeText: mm + ':' + ss + ' · ' + f + '프레임',
+      pct: Math.max(1, (f / total * 100)).toFixed(1),
+      back1s: mv(-fps), back1f: mv(-1), fwd1f: mv(1), fwd1s: mv(fps)
+    };
+  }
+}
+</script>
+</body>
+</html>

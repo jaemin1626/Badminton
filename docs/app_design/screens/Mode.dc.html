@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>방식 고르기</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Noto+Sans+KR:wght@400;500;700;900&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+button,input{font-family:inherit}
+a{color:#c6f432;text-decoration:none}a:hover{color:#dcff6a}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; box-sizing: border-box; background: #0d1512; color: #eef3ee; font-family: 'Noto Sans KR', sans-serif; display: flex; flex-direction: column; overflow: hidden">
+  <header style="display: flex; align-items: center; gap: 6px; padding: 20px 12px 4px">
+    <a href="Main.dc.html" aria-label="뒤로" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; color: #eef3ee"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"></path></svg></a>
+    <span style="font-size: 13px; color: #9fb0a6; padding: 4px 10px; border-radius: 999px; background: #131d18">match_1210_01.mp4 · 23:41</span>
+  </header>
+  <h1 style="margin: 12px 20px 4px; font-size: 25px; font-weight: 900; letter-spacing: -0.4px">점수를 어떻게 셀까요?</h1>
+  <p style="margin: 0 20px 14px; font-size: 13px; line-height: 1.5; color: #9fb0a6">둘 다 마지막에 점수판이 합성된 영상을 만들어요. 나중에 다른 방식으로 바꿀 수도 있어요.</p>
+
+  <article style="margin: 0 20px; padding: 16px; border-radius: 20px; background: #131d18; border: 1px solid #2c4a3a">
+    <div style="display: flex; gap: 10px; align-items: center">
+      <span style="width: 40px; height: 40px; border-radius: 12px; background: #c6f432; color: #0d1512; display: flex; align-items: center; justify-content: center"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"></rect><path d="M3 12h18M12 4v16"></path><circle cx="7.5" cy="8" r="1.4" fill="currentColor"></circle><circle cx="16.5" cy="16" r="1.4" fill="currentColor"></circle></svg></span>
+      <div><h2 style="margin: 0; font-size: 17px">AI 자동 분석</h2><p style="margin: 1px 0 0; font-size: 12px; color: #9fb0a6">선수 움직임으로 서브를 찾아 점수를 셉니다</p></div>
+    </div>
+    <ol style="margin: 12px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 5px; font-size: 12px; color: #d6e0da">
+      <li><b style="color: #c6f432">1</b>  코트 꼭짓점과 선수 4명 지정</li>
+      <li><b style="color: #c6f432">2</b>  경기 설정</li>
+      <li><b style="color: #c6f432">3</b>  서버에서 분석 (10분 영상 약 5~8분)</li>
+      <li><b style="color: #c6f432">4</b>  틀린 서브만 고치고 저장</li>
+    </ol>
+    <div style="display: flex; gap: 6px; margin-top: 10px; font-size: 11px; color: #b5c4bb"><span style="padding: 3px 8px; border-radius: 8px; background: #1d2a23">고정 카메라 영상</span><span style="padding: 3px 8px; border-radius: 8px; background: #1d2a23">긴 경기 · 여러 영상</span></div>
+    <a href="AutoFrame.dc.html" style="margin-top: 12px; height: 46px; border-radius: 14px; background: #c6f432; color: #0d1512; font-weight: 700; font-size: 15px; display: flex; align-items: center; justify-content: center">AI로 분석하기</a>
+  </article>
+
+  <article style="margin: 12px 20px 0; padding: 16px; border-radius: 20px; background: #131d18; border: 1px solid #23332b">
+    <div style="display: flex; gap: 10px; align-items: center">
+      <span style="width: 40px; height: 40px; border-radius: 12px; background: #23332b; color: #eef3ee; display: flex; align-items: center; justify-content: center"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 13V5.5a1.5 1.5 0 0 1 3 0V12"></path><path d="M11 11.5V4a1.5 1.5 0 0 1 3 0v7.5"></path><path d="M14 11.5V6a1.5 1.5 0 0 1 3 0v8a6 6 0 0 1-6 6h-.5a6 6 0 0 1-4.6-2.2L3.5 14.6a1.6 1.6 0 0 1 2.4-2.1L8 14.5"></path></svg></span>
+      <div style="flex: 1"><h2 style="margin: 0; font-size: 17px">직접 기록</h2><p style="margin: 1px 0 0; font-size: 12px; color: #9fb0a6">영상을 보며 득점할 때마다 한 번씩 누르면 끝</p></div>
+      <span style="font-size: 10px; font-weight: 700; color: #0d1512; background: #c6f432; padding: 3px 7px; border-radius: 6px; align-self: flex-start">설정 없이 바로</span>
+    </div>
+    <ol style="margin: 12px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 5px; font-size: 12px; color: #d6e0da">
+      <li><b style="color: #c6f432">1</b>  팀 이름 · 점수 규칙 · 첫 서브</li>
+      <li><b style="color: #c6f432">2</b>  랠리가 끝날 때 득점 팀 버튼 A · B</li>
+      <li><b style="color: #c6f432">3</b>  누른 시각에 맞춰 점수판이 바뀐 영상 저장</li>
+    </ol>
+    <div style="display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; font-size: 11px; color: #b5c4bb"><span style="padding: 3px 8px; border-radius: 8px; background: #1d2a23">코트 · 선수 지정 없음</span><span style="padding: 3px 8px; border-radius: 8px; background: #1d2a23">카메라가 움직여도 OK</span><span style="padding: 3px 8px; border-radius: 8px; background: #1d2a23">점수는 내 기록 그대로</span></div>
+    <a href="MSetup.dc.html" style="margin-top: 12px; height: 46px; border-radius: 14px; border: 2px solid #c6f432; color: #c6f432; font-weight: 700; font-size: 15px; display: flex; align-items: center; justify-content: center">직접 기록하기</a>
+  </article>
+  <p style="margin: 12px 20px 0; font-size: 11px; color: #7d8f85; text-align: center">직접 기록한 득점 시각은 AI 학습 정답으로도 쓸 수 있어요.</p>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

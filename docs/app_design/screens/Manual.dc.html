@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>직접 기록 · 득점 기록</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Noto+Sans+KR:wght@400;500;700;900&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+button,input{font-family:inherit}
+a{color:#c6f432;text-decoration:none}a:hover{color:#dcff6a}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; box-sizing: border-box; background: #0d1512; color: #eef3ee; font-family: 'Noto Sans KR', sans-serif; display: flex; flex-direction: column; position: relative; overflow: hidden">
+  <header style="display: flex; align-items: center; gap: 6px; padding: 16px 12px 2px">
+    <a href="MSetup.dc.html" aria-label="경기 설정으로" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; color: #eef3ee"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"></path></svg></a>
+    <span style="font-size: 16px; font-weight: 700; flex: 1">점수 기록</span>
+    <span style="font-size: 11px; color: #4ade80">자동 저장됨</span>
+  </header>
+
+  <div style="margin: 2px 12px 0; height: 206px; border-radius: 16px; background: #2b5f44; position: relative; overflow: hidden">
+    <svg width="366" height="206" viewBox="0 0 366 206" fill="none" aria-hidden="true" style="position: absolute; inset: 0"><path d="M0 0h366v34H0z" fill="#1c3a2b"></path><path d="M118 38h130l64 168H54z" fill="#2f7a52" stroke="#eef6f0" stroke-width="2"></path><path d="M183 38v168M84 114h198" stroke="#eef6f0" stroke-width="1.3"></path></svg>
+    <div style="position: absolute; left: 8px; top: 8px; width: 112px; border-radius: 6px; overflow: hidden; background: rgba(13,21,18,0.92); font-size: 11px; font-weight: 700">
+      <div style="display: flex; height: 20px; align-items: center; border-left: 4px solid #2f6ff2; padding: 0 6px"><span style="flex: 1">우리 팀</span><span style="width: 6px; height: 6px; border-radius: 3px; background: {{dotA}}; margin-right: 6px"></span><span style="font-family: 'Barlow Condensed', 'Noto Sans KR', sans-serif; font-size: 14px">{{a}}</span></div>
+      <div style="display: flex; height: 20px; align-items: center; border-left: 4px solid #f2553f; padding: 0 6px; border-top: 1px solid #23332b"><span style="flex: 1">상대 팀</span><span style="width: 6px; height: 6px; border-radius: 3px; background: {{dotB}}; margin-right: 6px"></span><span style="font-family: 'Barlow Condensed', 'Noto Sans KR', sans-serif; font-size: 14px">{{b}}</span></div>
+    </div>
+    <div style="position: absolute; left: 0; right: 0; bottom: 0; padding: 6px 8px; background: rgba(0,0,0,0.65); display: flex; align-items: center; gap: 6px">
+      <button aria-label="재생" style="width: 32px; height: 32px; border: none; border-radius: 16px; background: #eef3ee; color: #0d1512; display: flex; align-items: center; justify-content: center"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 4l14 8-14 8z"></path></svg></button>
+      <button style="height: 30px; padding: 0 8px; border-radius: 8px; border: none; background: rgba(255,255,255,0.12); color: #fff; font-size: 11px">−5초</button>
+      <button style="height: 30px; padding: 0 8px; border-radius: 8px; border: none; background: rgba(255,255,255,0.12); color: #fff; font-size: 11px">+5초</button>
+      <span style="font-size: 11px; color: #fff; font-variant-numeric: tabular-nums; flex: 1">10:52.4</span>
+      <span style="font-size: 11px; color: #fff; padding: 3px 6px; border-radius: 6px; background: #c6f432; color: #0d1512; font-weight: 700">1×</span><span style="font-size: 11px; color: #cfd8d3">1.5×</span><span style="font-size: 11px; color: #cfd8d3">2×</span>
+    </div>
+  </div>
+
+  <div style="display: grid; grid-template-columns: 1fr 72px 1fr; gap: 8px; margin: 10px 12px 0">
+    <button onClick="{{pointA}}" style="height: 112px; border-radius: 20px; border: none; background: #1f5ea8; color: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px">
+      <span style="font-family: 'Barlow Condensed', 'Noto Sans KR', sans-serif; font-size: 34px; font-weight: 800; line-height: 1">A</span><span style="font-size: 13px; font-weight: 700">우리 팀 득점</span><span style="font-size: 11px; opacity: 0.8">{{nextA}}</span></button>
+    <button onClick="{{undo}}" style="height: 112px; border-radius: 20px; border: 1px solid #2c3f35; background: #131d18; color: #eef3ee; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; font-size: 11px">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5"></path><path d="M4 9h11a5 5 0 0 1 0 10h-3"></path></svg>되돌리기</button>
+    <button onClick="{{pointB}}" style="height: 112px; border-radius: 20px; border: none; background: #b23a2c; color: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px">
+      <span style="font-family: 'Barlow Condensed', 'Noto Sans KR', sans-serif; font-size: 34px; font-weight: 800; line-height: 1">B</span><span style="font-size: 13px; font-weight: 700">상대 팀 득점</span><span style="font-size: 11px; opacity: 0.8">{{nextB}}</span></button>
+  </div>
+
+  <div style="margin: 10px 12px 0">
+    <div style="font-size: 10px; color: #9fb0a6; margin-bottom: 4px">득점 기록 · 점을 끌어서 시각 조정, 빈 곳을 눌러 이동</div>
+    <div style="position: relative; height: 18px; border-radius: 6px; background: #131d18">
+      <div style="position: absolute; left: 0; top: 0; bottom: 0; width: 46%; border-radius: 6px; background: #1d2a23"></div>
+      <sc-for list="{{marks}}" as="m" hint-placeholder-count="12"><span style="position: absolute; left: {{m.x}}%; top: 4px; width: 4px; height: 10px; border-radius: 2px; background: {{m.c}}"></span></sc-for>
+      <span style="position: absolute; left: 46%; top: -2px; width: 2px; height: 22px; background: #c6f432"></span>
+    </div>
+  </div>
+
+  <div style="display: flex; align-items: center; gap: 10px; margin: 12px 20px 0">
+    <span style="font-family: 'Barlow Condensed', 'Noto Sans KR', sans-serif; font-size: 30px; font-weight: 800"><span style="color: #6fb3ff">{{a}}</span><span style="color: #5b6b62"> : </span><span style="color: #ff8a7a">{{b}}</span></span>
+    <span style="font-size: 11px; padding: 3px 7px; border-radius: 6px; background: #16251d; color: #c6f432">{{serveText}}</span>
+    <span style="font-size: 11px; padding: 3px 7px; border-radius: 6px; background: #16251d; color: #b5c4bb">21점 · 듀스</span>
+    <span style="font-size: 11px; padding: 3px 7px; border-radius: 6px; background: #16251d; color: #b5c4bb">랠리 {{n}}개</span>
+  </div>
+
+  <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px; margin: 10px 20px 0; padding: 3px; border-radius: 10px; background: #131d18">
+    <button style="height: 30px; border-radius: 8px; border: none; background: #c6f432; color: #0d1512; font-size: 12px; font-weight: 700">득점 기록 {{n}}</button>
+    <button style="height: 30px; border-radius: 8px; border: none; background: transparent; color: #b5c4bb; font-size: 12px">하이라이트 1</button>
+  </div>
+  <ol style="list-style: none; margin: 6px 20px 0; padding: 0">
+    <sc-for list="{{log}}" as="l" hint-placeholder-count="3">
+      <li style="display: flex; align-items: center; gap: 8px; height: 34px; border-bottom: 1px solid #1a2620; font-size: 12px">
+        <span style="width: 20px; color: #7d8f85">{{l.no}}</span>
+        <span style="width: 52px; color: #c6f432; font-variant-numeric: tabular-nums">{{l.t}}</span>
+        <span style="flex: 1; color: {{l.c}}; font-weight: 700">{{l.team}}</span>
+        <b style="font-family: 'Barlow Condensed', 'Noto Sans KR', sans-serif; font-size: 15px">{{l.s}}</b>
+        <span style="width: 20px; text-align: center; color: #7d8f85">×</span>
+      </li>
+    </sc-for>
+  </ol>
+
+  <div style="position: absolute; left: 20px; right: 20px; bottom: 22px">
+    <div style="display: flex; gap: 6px; margin-bottom: 8px">
+      <button style="flex: 1; height: 36px; border-radius: 10px; border: 1px solid #2c3f35; background: transparent; color: #b5c4bb; font-size: 12px">하이라이트 시작</button>
+      <button style="flex: 1; height: 36px; border-radius: 10px; border: 1px solid #2c3f35; background: transparent; color: #b5c4bb; font-size: 12px">하이라이트 끝</button>
+    </div>
+    <a href="MSave.dc.html" style="height: 50px; border-radius: 14px; background: #c6f432; color: #0d1512; font-weight: 700; font-size: 15px; display: flex; align-items: center; justify-content: center">기록 끝내고 저장하기</a>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(p) { super(p); this.state = { pts: ['A', 'B', 'A', 'A', 'B', 'B', 'A', 'B', 'A', 'A', 'B', 'A', 'A', 'B', 'A', 'B', 'A', 'B', 'A', 'A'] }; }
+  renderVals() {
+    let a = 0, b = 0;
+    const rows = this.state.pts.map((w, i) => {
+      if (w === 'A') a++; else b++;
+      const sec = 30 + i * 31, t = Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0') + '.' + (i * 3 % 10);
+      return { no: i + 1, t, team: w === 'A' ? '우리 팀' : '상대 팀', c: w === 'A' ? '#6fb3ff' : '#ff8a7a', s: a + ':' + b, x: (sec / 1421 * 100).toFixed(1), w };
+    });
+    const last = rows.length ? rows[rows.length - 1].w : 'A';
+    const add = (w) => () => this.setState({ pts: this.state.pts.concat([w]) });
+    return {
+      a, b, n: rows.length,
+      dotA: last === 'A' ? '#c6f432' : 'transparent', dotB: last === 'B' ? '#c6f432' : 'transparent',
+      serveText: (last === 'A' ? '우리 팀' : '상대 팀') + ' 서브',
+      nextA: '→ ' + (a + 1) + ':' + b, nextB: '→ ' + a + ':' + (b + 1),
+      marks: rows.map((r) => ({ x: r.x, c: r.w === 'A' ? '#6fb3ff' : '#ff8a7a' })),
+      log: rows.slice(-3).reverse(),
+      pointA: add('A'), pointB: add('B'),
+      undo: () => this.setState({ pts: this.state.pts.slice(0, -1) })
+    };
+  }
+}
+</script>
+</body>
+</html>

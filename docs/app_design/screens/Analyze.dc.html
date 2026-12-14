@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>분석 중</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Noto+Sans+KR:wght@400;500;700;900&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+button,input{font-family:inherit}
+a{color:#c6f432;text-decoration:none}a:hover{color:#dcff6a}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; box-sizing: border-box; background: #0d1512; color: #eef3ee; font-family: 'Noto Sans KR', sans-serif; display: flex; flex-direction: column; position: relative; overflow: hidden">
+  <header style="display: flex; align-items: center; gap: 6px; padding: 20px 12px 4px">
+    <a href="AutoMatch.dc.html" aria-label="설정으로 돌아가기" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; color: #eef3ee"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"></path></svg></a>
+    <span style="font-size: 16px; font-weight: 700">분석</span>
+  </header>
+  <div style="padding: 0 20px">
+    <div style="display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px"><div style="height: 4px; border-radius: 2px; background: #c6f432"></div><div style="height: 4px; border-radius: 2px; background: #c6f432"></div><div style="height: 4px; border-radius: 2px; background: #c6f432"></div><div style="height: 4px; border-radius: 2px; background: #c6f432"></div><div style="height: 4px; border-radius: 2px; background: #c6f432"></div><div style="height: 4px; border-radius: 2px; background: #23332b"></div></div>
+  </div>
+
+  <div style="display: flex; align-items: flex-end; justify-content: space-between; margin: 26px 20px 0">
+    <div><h1 style="margin: 0; font-family: 'Barlow Condensed', 'Noto Sans KR', sans-serif; font-size: 34px; font-weight: 800">경기를 읽는 중</h1>
+      <p style="margin: 2px 0 0; font-size: 12px; color: #9fb0a6">match_1210_01.mp4 · 23:41</p></div>
+    <div style="font-family: 'Barlow Condensed', 'Noto Sans KR', sans-serif; font-size: 56px; font-weight: 800; color: #c6f432; line-height: 1">{{pct}}<span style="font-size: 24px">%</span></div>
+  </div>
+
+  <div style="margin: 18px 20px 0; height: 84px; border-radius: 16px; background: #1f4a33; position: relative; overflow: hidden">
+    <div style="position: absolute; left: 0; top: 0; bottom: 0; width: {{pct}}%; background: #2f7a52"></div>
+    <div style="position: absolute; left: 50%; top: 10px; bottom: 10px; width: 3px; background: #eef6f0; border-radius: 2px"></div>
+    <div style="position: absolute; left: 0; right: 0; top: 50%; height: 1px; background: rgba(238,246,240,0.35)"></div>
+    <svg width="28" height="28" viewBox="0 0 48 48" aria-hidden="true" style="position: absolute; left: calc({{pct}}% - 14px); top: 18px; transform: rotate(60deg)"><path d="M17 31 10 6h28l-7 25" fill="#fff" stroke="#d9e2d6" stroke-width="1.5"></path><path d="M17 31h14v3a7 7 0 0 1-14 0z" fill="#c6f432" stroke="#1d2a00" stroke-width="1.4"></path></svg>
+  </div>
+
+  <ul style="list-style: none; margin: 20px 20px 0; padding: 0; display: flex; flex-direction: column; gap: 8px">
+    <sc-for list="{{stages}}" as="s" hint-placeholder-count="4">
+      <li style="display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 14px; background: #131d18; border: 1px solid {{s.border}}">
+        <span style="width: 26px; height: 26px; border-radius: 13px; background: {{s.icBg}}; color: {{s.icFg}}; font-size: 12px; font-weight: 900; display: flex; align-items: center; justify-content: center; flex-shrink: 0">{{s.ic}}</span>
+        <span style="flex: 1; min-width: 0"><span style="display: block; font-size: 14px; font-weight: 700; color: {{s.fg}}">{{s.name}}</span><span style="display: block; font-size: 11px; color: #9fb0a6; margin-top: 1px">{{s.msg}}</span></span>
+      </li>
+    </sc-for>
+  </ul>
+  <p style="margin: 14px 20px 0; font-size: 12px; line-height: 1.5; color: #9fb0a6">분석은 서버 GPU에서 진행돼요. 이 화면을 닫아도 계속돼요.</p>
+
+  <div style="position: absolute; left: 20px; right: 20px; bottom: 28px; display: flex; flex-direction: column; gap: 8px">
+    <a href="Result.dc.html" style="height: 52px; border-radius: 16px; background: #c6f432; color: #0d1512; font-weight: 700; font-size: 15px; display: flex; align-items: center; justify-content: center">결과 보기 · 끝나면 자동으로 열려요</a>
+    <div style="display: flex; gap: 8px">
+      <button style="flex: 1; height: 44px; border-radius: 12px; border: 1px solid #2c3f35; background: transparent; color: #eef3ee; font-size: 13px">분석 취소</button>
+      <a href="AutoMatch.dc.html" style="flex: 1; height: 44px; border-radius: 12px; border: 1px solid #2c3f35; color: #eef3ee; font-size: 13px; display: flex; align-items: center; justify-content: center">설정으로 돌아가기</a>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const st = [
+      ['모델 준비', 'done', 'GPU'],
+      ['선수 추적 · 자세 추정', 'run', '61% · 남은 시간 약 3분 10초'],
+      ['서브 장면 찾기', 'wait', ''],
+      ['점수 계산', 'wait', '']
+    ];
+    return {
+      pct: 47,
+      stages: st.map(([name, state, msg], i) => ({
+        name, msg: msg || '대기 중',
+        ic: state === 'done' ? '✓' : String(i + 1),
+        icBg: state === 'done' ? '#c6f432' : state === 'run' ? '#2c4a3a' : '#1d2a23',
+        icFg: state === 'done' ? '#0d1512' : state === 'run' ? '#c6f432' : '#7d8f85',
+        fg: state === 'wait' ? '#9fb0a6' : '#eef3ee',
+        border: state === 'run' ? '#c6f432' : '#23332b'
+      }))
+    };
+  }
+}
+</script>
+</body>
+</html>

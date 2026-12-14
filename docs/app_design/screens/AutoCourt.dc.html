@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>코트 지정</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Noto+Sans+KR:wght@400;500;700;900&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+button,input{font-family:inherit}
+a{color:#c6f432;text-decoration:none}a:hover{color:#dcff6a}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; box-sizing: border-box; background: #0d1512; color: #eef3ee; font-family: 'Noto Sans KR', sans-serif; display: flex; flex-direction: column; position: relative; overflow: hidden">
+  <header style="display: flex; align-items: center; gap: 6px; padding: 20px 12px 4px">
+    <a href="AutoFrame.dc.html" aria-label="뒤로" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; color: #eef3ee"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"></path></svg></a>
+    <span style="font-size: 16px; font-weight: 700; flex: 1">코트 지정</span>
+    <span style="font-size: 11px; font-weight: 700; padding: 4px 9px; border-radius: 999px; background: #16251d; color: #c6f432">{{chip}}</span>
+  </header>
+  <div style="padding: 0 20px">
+    <div style="display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px"><div style="height: 4px; border-radius: 2px; background: #c6f432"></div><div style="height: 4px; border-radius: 2px; background: #c6f432"></div><div style="height: 4px; border-radius: 2px; background: #23332b"></div><div style="height: 4px; border-radius: 2px; background: #23332b"></div><div style="height: 4px; border-radius: 2px; background: #23332b"></div><div style="height: 4px; border-radius: 2px; background: #23332b"></div></div>
+  </div>
+
+  <div style="margin: 12px 12px 0; height: 214px; border-radius: 16px; background: #2b5f44; position: relative; overflow: hidden">
+    <svg width="366" height="214" viewBox="0 0 366 214" fill="none" aria-hidden="true" style="position: absolute; inset: 0"><path d="M0 0h366v40H0z" fill="#1c3a2b"></path><path d="M118 44h130l64 166H54z" fill="#2f7a52" stroke="#eef6f0" stroke-width="2"></path><path d="M183 44v166M84 122h198M108 68h150M66 178h234" stroke="#eef6f0" stroke-width="1.3"></path></svg>
+    <sc-if value="{{auto}}" hint-placeholder-val="{{ true }}">
+      <svg width="366" height="214" viewBox="0 0 366 214" fill="none" aria-hidden="true" style="position: absolute; inset: 0"><path d="M117 45h131l63 164H55z" stroke="#c6f432" stroke-width="2.5"></path><path d="M183 45v164M84 122h198M108 68h150M66 178h234" stroke="#c6f432" stroke-width="1.6" opacity="0.85"></path>
+        <g fill="#0d1512" stroke="#c6f432" stroke-width="2"><rect x="111" y="39" width="12" height="12"></rect><rect x="242" y="39" width="12" height="12"></rect><rect x="49" y="203" width="12" height="12"></rect><rect x="305" y="203" width="12" height="12"></rect></g></svg>
+    </sc-if>
+    <sc-if value="{{half}}" hint-placeholder-val="{{ false }}">
+      <svg width="366" height="214" viewBox="0 0 366 214" fill="none" aria-hidden="true" style="position: absolute; inset: 0"><path d="M84 122h198l30 88H54z" stroke="#c6f432" stroke-width="2.2"></path><path d="M118 44h130l34 78H84z" stroke="#ff9a3c" stroke-width="2" stroke-dasharray="6 4"></path>
+        <g fill="#c6f432" stroke="#0d1512" stroke-width="2"><circle cx="84" cy="122" r="6"></circle><circle cx="282" cy="122" r="6"></circle><circle cx="183" cy="210" r="6"></circle></g><circle cx="54" cy="208" r="11" stroke="#c6f432" stroke-width="2.5" fill="rgba(198,244,50,0.2)"></circle></svg>
+      <div style="position: absolute; left: 14px; top: 50px; width: 96px; height: 96px; border-radius: 48px; border: 3px solid #c6f432; background: #2b5f44; overflow: hidden">
+        <svg width="96" height="96" viewBox="0 0 96 96" aria-hidden="true"><path d="M44 0 L30 96 H96 V0z" fill="#2f7a52"></path><path d="M44 0 L30 96M30 70h66" stroke="#eef6f0" stroke-width="4" fill="none"></path><path d="M34 62v16M26 70h16" stroke="#c6f432" stroke-width="2.5"></path></svg>
+      </div>
+    </sc-if>
+  </div>
+
+  <div style="padding: 0 20px">
+    <sc-if value="{{auto}}" hint-placeholder-val="{{ true }}">
+      <div style="display: flex; align-items: center; gap: 8px; margin-top: 12px">
+        <span style="font-size: 12px; color: #9fb0a6">후보</span>
+        <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; flex: 1; padding: 3px; border-radius: 12px; background: #131d18">
+          <sc-for list="{{cands}}" as="c" hint-placeholder-count="3"><button onClick="{{c.pick}}" style="height: 34px; border-radius: 9px; border: none; background: {{c.bg}}; color: {{c.fg}}; font-size: 12px; font-weight: 700">{{c.label}}</button></sc-for>
+        </div>
+      </div>
+      <div style="margin-top: 10px; padding: 12px 14px; border-radius: 14px; background: #16251d; border: 1px solid #2c4a3a">
+        <b style="font-size: 14px">연두 라인이 영상의 코트 라인과 겹치나요?</b>
+        <p style="margin: 4px 0 0; font-size: 12px; line-height: 1.5; color: #b5c4bb">자동 검사로는 잘 맞아요. 네트 앞뒤 양쪽 반코트를 모두 확인해 주세요.</p>
+      </div>
+      <a href="AutoPlayers.dc.html" style="margin-top: 12px; height: 52px; border-radius: 14px; background: #c6f432; color: #0d1512; font-weight: 700; font-size: 15px; display: flex; align-items: center; justify-content: center">네, 맞아요 · 다음: 선수 선택</a>
+      <button onClick="{{toHalf}}" style="margin-top: 8px; width: 100%; height: 48px; border-radius: 14px; border: 1px solid #2c3f35; background: transparent; color: #eef3ee; font-size: 14px">아니요 · 반코트를 직접 찍을게요</button>
+      <p style="margin: 8px 0 0; font-size: 11px; color: #9fb0a6">조금만 어긋나면 영상의 네모 손잡이를 끌어서 고쳐도 돼요</p>
+    </sc-if>
+    <sc-if value="{{half}}" hint-placeholder-val="{{ false }}">
+      <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; margin-top: 12px; padding: 3px; border-radius: 12px; background: #131d18">
+        <button style="height: 36px; border-radius: 9px; border: none; background: #c6f432; color: #0d1512; font-size: 13px; font-weight: 700">가까운 쪽 반코트</button>
+        <button style="height: 36px; border-radius: 9px; border: none; background: transparent; color: #b5c4bb; font-size: 13px">먼 쪽 반코트</button>
+      </div>
+      <div style="margin-top: 10px; padding: 12px 14px; border-radius: 14px; background: #16251d">
+        <span style="font-size: 11px; color: #c6f432; font-weight: 700">지금 찍을 곳</span>
+        <div style="font-size: 15px; font-weight: 700; margin-top: 2px">왼쪽 복식 × 가까운 쪽 엔드</div>
+        <p style="margin: 4px 0 8px; font-size: 12px; line-height: 1.5; color: #b5c4bb">영상에서 이 교차점을 누르세요. 누른 채 끌면 확대경을 보며 맞출 수 있어요.</p>
+        <button style="height: 36px; padding: 0 12px; border-radius: 10px; border: 1px solid #2c3f35; background: transparent; color: #eef3ee; font-size: 12px">안 보여요 · 건너뛰기</button>
+      </div>
+      <div style="margin-top: 10px"><div style="height: 6px; border-radius: 3px; background: #23332b"><div style="width: 50%; height: 100%; border-radius: 3px; background: #c6f432"></div></div>
+        <p style="margin: 6px 0 0; font-size: 12px; color: #9fb0a6">3개 찍음 · 1개 더 찍으면 코트 전체가 그려져요</p></div>
+      <button onClick="{{toAuto}}" style="margin-top: 8px; height: 36px; padding: 0 12px; border-radius: 10px; border: 1px solid #2c3f35; background: transparent; color: #b5c4bb; font-size: 12px">자동 결과 보기</button>
+    </sc-if>
+  </div>
+
+  <div style="position: absolute; left: 20px; right: 20px; bottom: 22px; display: flex; gap: 8px">
+    <button style="height: 36px; padding: 0 12px; border-radius: 10px; border: 1px solid #2c3f35; background: transparent; color: #b5c4bb; font-size: 12px">되돌리기</button>
+    <button style="height: 36px; padding: 0 12px; border-radius: 10px; border: 1px solid #2c3f35; background: transparent; color: #b5c4bb; font-size: 12px">고급 (점·라인 직접)</button>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(p) { super(p); this.state = { mode: 'auto', cand: 0 }; }
+  renderVals() {
+    const auto = this.state.mode === 'auto';
+    return {
+      auto, half: !auto,
+      chip: auto ? '자동 코트 확인' : '영상에서 찍는 중',
+      toHalf: () => this.setState({ mode: 'half' }), toAuto: () => this.setState({ mode: 'auto' }),
+      cands: ['1 · 추천', '2', '3'].map((label, i) => ({
+        label, bg: this.state.cand === i ? '#c6f432' : 'transparent', fg: this.state.cand === i ? '#0d1512' : '#b5c4bb',
+        pick: () => this.setState({ cand: i })
+      }))
+    };
+  }
+}
+</script>
+</body>
+</html>

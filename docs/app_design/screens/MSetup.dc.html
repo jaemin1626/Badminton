@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>직접 기록 · 경기 설정</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Noto+Sans+KR:wght@400;500;700;900&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+button,input{font-family:inherit}
+input::placeholder{color:#7d8f85}
+a{color:#c6f432;text-decoration:none}a:hover{color:#dcff6a}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; box-sizing: border-box; background: #0d1512; color: #eef3ee; font-family: 'Noto Sans KR', sans-serif; display: flex; flex-direction: column; overflow: hidden">
+  <header style="display: flex; align-items: center; gap: 6px; padding: 20px 12px 4px">
+    <a href="Mode.dc.html" aria-label="뒤로" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; color: #eef3ee"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"></path></svg></a>
+    <span style="font-size: 16px; font-weight: 700; flex: 1">직접 기록 · 경기 설정</span>
+    <span style="font-size: 11px; color: #9fb0a6; padding-right: 6px">1 설정 · 2 기록 · 3 저장</span>
+  </header>
+
+  <div style="flex: 1; min-height: 0; overflow-y: auto; padding: 8px 20px 16px">
+    <div style="height: 132px; border-radius: 14px; background: #2b5f44; position: relative; overflow: hidden">
+      <svg width="350" height="132" viewBox="0 0 350 132" fill="none" aria-hidden="true" style="position: absolute; inset: 0"><path d="M0 0h350v22H0z" fill="#1c3a2b"></path><path d="M115 26h120l56 106H59z" fill="#2f7a52" stroke="#eef6f0" stroke-width="2"></path><path d="M175 26v106M89 76h172" stroke="#eef6f0" stroke-width="1.3"></path></svg>
+      <div style="position: absolute; left: 8px; top: 8px; width: 116px; border-radius: 6px; overflow: hidden; background: rgba(13,21,18,0.92); font-size: 11px; font-weight: 700">
+        <div style="display: flex; align-items: center; height: 19px; border-left: 4px solid {{colTop}}; padding: 0 6px"><span style="flex: 1">{{rowTop}}</span><span style="width: 6px; height: 6px; border-radius: 3px; background: {{dotTop}}; margin-right: 6px"></span><span style="font-family: 'Barlow Condensed', 'Noto Sans KR', sans-serif; font-size: 14px">{{scTop}}</span></div>
+        <div style="display: flex; align-items: center; height: 19px; border-left: 4px solid {{colBot}}; padding: 0 6px; border-top: 1px solid #23332b"><span style="flex: 1">{{rowBot}}</span><span style="width: 6px; height: 6px; border-radius: 3px; background: {{dotBot}}; margin-right: 6px"></span><span style="font-family: 'Barlow Condensed', 'Noto Sans KR', sans-serif; font-size: 14px">{{scBot}}</span></div>
+      </div>
+      <span style="position: absolute; left: 8px; bottom: 8px; font-size: 10px; padding: 2px 7px; border-radius: 6px; background: rgba(0,0,0,0.7)">코트 · 선수 지정 없이 이대로 시작해요</span>
+    </div>
+
+    <div style="margin-top: 12px; display: flex; align-items: baseline; gap: 6px"><h2 style="margin: 0; font-size: 15px">꼭 확인할 것</h2><span style="font-size: 11px; color: #9fb0a6">나머지는 기록하면서 바꿔도 돼요</span></div>
+    <div style="margin-top: 8px; display: grid; grid-template-columns: 76px 1fr; align-items: center; row-gap: 8px">
+      <span style="font-size: 13px; font-weight: 700">팀 이름</span>
+      <div style="display: flex; gap: 6px">
+        <div style="flex: 1; display: flex; align-items: center; gap: 6px; height: 40px; border-radius: 10px; background: #131d18; border-left: 4px solid #2f6ff2; padding: 0 8px"><b style="color: #6fb3ff; font-size: 12px">A</b><input aria-label="팀 A 이름" value="우리 팀" style="width: 0; flex: 1; border: none; background: transparent; color: #eef3ee; font-size: 13px"></div>
+        <div style="flex: 1; display: flex; align-items: center; gap: 6px; height: 40px; border-radius: 10px; background: #131d18; border-left: 4px solid #f2553f; padding: 0 8px"><b style="color: #ff8a7a; font-size: 12px">B</b><input aria-label="팀 B 이름" value="상대 팀" style="width: 0; flex: 1; border: none; background: transparent; color: #eef3ee; font-size: 13px"></div>
+      </div>
+      <span style="font-size: 13px; font-weight: 700">점수 규칙</span>
+      <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3px; padding: 3px; border-radius: 12px; background: #131d18"><sc-for list="{{rules}}" as="o" hint-placeholder-count="3"><button onClick="{{o.pick}}" style="height: 36px; border-radius: 9px; border: none; background: {{o.bg}}; color: {{o.fg}}; font-size: 13px; font-weight: 700">{{o.label}}</button></sc-for></div>
+      <span style="font-size: 13px; font-weight: 700">첫 서브</span>
+      <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px; padding: 3px; border-radius: 12px; background: #131d18"><sc-for list="{{first}}" as="o" hint-placeholder-count="2"><button onClick="{{o.pick}}" style="height: 36px; border-radius: 9px; border: none; background: {{o.bg}}; color: {{o.fg}}; font-size: 13px; font-weight: 700">{{o.label}}</button></sc-for></div>
+    </div>
+    <p style="margin: 6px 0 0; font-size: 11px; line-height: 1.5; color: #9fb0a6">{{ruleText}} · 화면 위쪽(먼 쪽)에서 시작하는 팀을 A로 하면 헷갈리지 않아요</p>
+
+    <div style="margin-top: 14px; display: flex; align-items: baseline; gap: 6px"><h2 style="margin: 0; font-size: 15px">더 맞추기</h2><span style="font-size: 11px; color: #9fb0a6">기본값 그대로 둬도 돼요</span></div>
+    <div style="margin-top: 8px; border-radius: 14px; background: #131d18; overflow: hidden">
+
+      <button onClick="{{tgTour}}" aria-expanded="{{tourS}}" style="width: 100%; display: flex; align-items: center; gap: 10px; padding: 12px 14px; border: none; background: transparent; color: #eef3ee; text-align: left">
+        <span style="flex: 1"><b style="display: block; font-size: 14px">대회 정보</b><span style="font-size: 11px; color: #9fb0a6">{{tourSum}}</span></span>
+        <span style="color: #9fb0a6; font-size: 16px">{{tourArrow}}</span></button>
+      <sc-if value="{{tourOpen}}" hint-placeholder-val="{{ false }}">
+        <div style="padding: 0 14px 14px; display: flex; flex-direction: column; gap: 8px">
+          <input aria-label="대회명" placeholder="대회명 (예: 스매시 오픈)" style="height: 40px; border-radius: 10px; border: 1px solid #23332b; background: #0d1512; color: #eef3ee; padding: 0 10px; font-size: 13px">
+          <div style="display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 3px; padding: 3px; border-radius: 10px; background: #0d1512"><sc-for list="{{events}}" as="o" hint-placeholder-count="5"><button onClick="{{o.pick}}" style="height: 30px; border-radius: 8px; border: none; background: {{o.bg}}; color: {{o.fg}}; font-size: 11px; font-weight: 700">{{o.label}}</button></sc-for></div>
+          <input aria-label="급수 · 조" placeholder="급수 · 조 (예: D조)" style="height: 40px; border-radius: 10px; border: 1px solid #23332b; background: #0d1512; color: #eef3ee; padding: 0 10px; font-size: 13px">
+        </div>
+      </sc-if>
+
+      <div style="height: 1px; background: #1d2a23; margin: 0 14px"></div>
+      <button onClick="{{tgBoard}}" aria-expanded="{{boardS}}" style="width: 100%; display: flex; align-items: center; gap: 10px; padding: 12px 14px; border: none; background: transparent; color: #eef3ee; text-align: left">
+        <span style="flex: 1"><b style="display: block; font-size: 14px">스코어보드</b><span style="font-size: 11px; color: #9fb0a6">{{boardSum}}</span></span>
+        <span style="color: #9fb0a6; font-size: 16px">{{boardArrow}}</span></button>
+      <sc-if value="{{boardOpen}}" hint-placeholder-val="{{ false }}">
+        <div style="padding: 0 14px 14px; display: flex; flex-direction: column; gap: 10px">
+          <div><div style="font-size: 12px; font-weight: 700; margin-bottom: 4px">우리 팀</div><div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px; padding: 3px; border-radius: 10px; background: #0d1512"><sc-for list="{{ours}}" as="o" hint-placeholder-count="2"><button onClick="{{o.pick}}" style="height: 32px; border-radius: 8px; border: none; background: {{o.bg}}; color: {{o.fg}}; font-size: 12px; font-weight: 700">{{o.label}}</button></sc-for></div></div>
+          <div><div style="font-size: 12px; font-weight: 700; margin-bottom: 4px">스코어보드에서 우리 팀 줄</div><div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px; padding: 3px; border-radius: 10px; background: #0d1512"><sc-for list="{{rows}}" as="o" hint-placeholder-count="2"><button onClick="{{o.pick}}" style="height: 32px; border-radius: 8px; border: none; background: {{o.bg}}; color: {{o.fg}}; font-size: 12px; font-weight: 700">{{o.label}}</button></sc-for></div></div>
+        </div>
+      </sc-if>
+
+      <div style="height: 1px; background: #1d2a23; margin: 0 14px"></div>
+      <button onClick="{{tgStart}}" aria-expanded="{{startS}}" style="width: 100%; display: flex; align-items: center; gap: 10px; padding: 12px 14px; border: none; background: transparent; color: #eef3ee; text-align: left">
+        <span style="flex: 1"><b style="display: block; font-size: 14px">시작 점수</b><span style="font-size: 11px; color: #9fb0a6">{{startSum}}</span></span>
+        <span style="color: #9fb0a6; font-size: 16px">{{startArrow}}</span></button>
+      <sc-if value="{{startOpen}}" hint-placeholder-val="{{ false }}">
+        <div style="padding: 0 14px 14px">
+          <div style="font-size: 12px; color: #9fb0a6; margin-bottom: 8px">경기 중간부터 찍은 영상이면 맞춰 주세요</div>
+          <div style="display: flex; align-items: center; justify-content: center; gap: 12px">
+            <sc-for list="{{starts}}" as="t" hint-placeholder-count="2">
+              <div style="display: flex; align-items: center; gap: 6px">
+                <button onClick="{{t.down}}" aria-label="{{t.downLabel}}" style="width: 34px; height: 38px; border-radius: 9px; border: 1px solid #2c3f35; background: transparent; color: #eef3ee; font-size: 18px">−</button>
+                <span style="width: 34px; text-align: center; font-family: 'Barlow Condensed', 'Noto Sans KR', sans-serif; font-size: 28px; font-weight: 800; color: {{t.c}}">{{t.v}}</span>
+                <button onClick="{{t.up}}" aria-label="{{t.upLabel}}" style="width: 34px; height: 38px; border-radius: 9px; border: 1px solid #2c3f35; background: transparent; color: #eef3ee; font-size: 18px">+</button>
+              </div>
+            </sc-for>
+          </div>
+        </div>
+      </sc-if>
+    </div>
+  </div>
+
+  <div style="padding: 12px 20px 22px; border-top: 1px solid #1d2a23">
+    <a href="Manual.dc.html" style="height: 56px; border-radius: 16px; background: #c6f432; color: #0d1512; font-weight: 700; font-size: 16px; display: flex; align-items: center; justify-content: center">점수 기록 시작 ▶</a>
+    <a href="AutoFrame.dc.html" style="display: block; margin-top: 8px; text-align: center; font-size: 13px">AI 분석으로 바꾸기</a>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(p) { super(p); this.state = { open: '', rule: '21', first: 'A', ev: '', ours: 'A', row: 'top', sA: 0, sB: 0 }; }
+  renderVals() {
+    const s = this.state;
+    const seg = (key, opts, toggle) => opts.map(([v, label]) => ({ label, bg: s[key] === v ? '#c6f432' : 'transparent', fg: s[key] === v ? '#0d1512' : '#b5c4bb', pick: () => this.setState({ [key]: toggle && s[key] === v ? '' : v }) }));
+    const rt = { '21': '20:20부터는 2점 차, 30점이면 끝', '25': '25점이면 바로 끝 (듀스 없음)', free: '점수 제한 없이 기록해요' };
+    const nm = { A: '우리 팀', B: '상대 팀' };
+    const topT = s.row === 'top' ? s.ours : (s.ours === 'A' ? 'B' : 'A'), botT = topT === 'A' ? 'B' : 'A';
+    const col = (t) => (t === 'A' ? '#2f6ff2' : '#f2553f');
+    const sc = (t) => (t === 'A' ? s.sA : s.sB);
+    const tg = (k) => () => this.setState({ open: s.open === k ? '' : k });
+    const arrow = (k) => (s.open === k ? '⌃' : '⌄');
+    const clamp = (v) => Math.max(0, Math.min(40, v));
+    return {
+      rules: seg('rule', [['21', '21점'], ['25', '25점'], ['free', '자유']]), ruleText: rt[s.rule],
+      first: seg('first', [['A', '우리 팀'], ['B', '상대 팀']]),
+      events: seg('ev', ['남복', '여복', '혼복', '남단', '여단'].map((x) => [x, x]), true),
+      ours: seg('ours', [['A', '우리 팀 (A)'], ['B', '상대 팀 (B)']]), rows: seg('row', [['top', '윗줄'], ['bottom', '아랫줄']]),
+      tourSum: s.ev ? '종목 ' + s.ev + ' · 영상 오른쪽 위에 나와요' : '비어 있음 · 넣으면 영상 오른쪽 위에 나와요',
+      boardSum: '우리 팀 ' + s.ours + ' · ' + (s.row === 'top' ? '윗줄' : '아랫줄'),
+      startSum: s.sA || s.sB ? s.sA + ' : ' + s.sB + '부터 시작' : '0 : 0 · 처음부터 찍었으면 그대로',
+      tourOpen: s.open === 'tour', boardOpen: s.open === 'board', startOpen: s.open === 'start',
+      tourS: String(s.open === 'tour'), boardS: String(s.open === 'board'), startS: String(s.open === 'start'),
+      tourArrow: arrow('tour'), boardArrow: arrow('board'), startArrow: arrow('start'),
+      tgTour: tg('tour'), tgBoard: tg('board'), tgStart: tg('start'),
+      starts: [['A', 'sA', '#6fb3ff'], ['B', 'sB', '#ff8a7a']].map(([t, k, c]) => ({
+        v: s[k], c, upLabel: nm[t] + ' 시작 점수 올리기', downLabel: nm[t] + ' 시작 점수 내리기',
+        up: () => this.setState({ [k]: clamp(s[k] + 1) }), down: () => this.setState({ [k]: clamp(s[k] - 1) })
+      })),
+      rowTop: nm[topT], rowBot: nm[botT], colTop: col(topT), colBot: col(botT), scTop: sc(topT), scBot: sc(botT),
+      dotTop: s.first === topT ? '#c6f432' : 'transparent', dotBot: s.first === botT ? '#c6f432' : 'transparent'
+    };
+  }
+}
+</script>
+</body>
+</html>

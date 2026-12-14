@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>메인</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Noto+Sans+KR:wght@400;500;700;900&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+button,input{font-family:inherit}
+a{color:#c6f432;text-decoration:none}a:hover{color:#dcff6a}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; box-sizing: border-box; background: #0d1512; color: #eef3ee; font-family: 'Noto Sans KR', sans-serif; display: flex; flex-direction: column; position: relative; overflow: hidden">
+  <header style="display: flex; align-items: center; gap: 8px; padding: 20px 16px 6px">
+    <span style="width: 32px; height: 32px; border-radius: 9px; background: #1f7a4a; display: flex; align-items: center; justify-content: center">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="19" r="3" fill="#fff"></circle><path d="M9.5 17 5 4h14l-4.5 13"></path><path d="M8 4l2.2 13M16 4l-2.2 13M12 4v13"></path></svg>
+    </span>
+    <span style="font-family: 'Barlow Condensed', 'Noto Sans KR', sans-serif; font-weight: 800; font-size: 23px">Smash<span style="color: #c6f432">Score</span></span>
+    <span style="flex: 1"></span>
+    <span style="font-size: 11px; font-weight: 700; padding: 5px 9px; border-radius: 999px; background: #16251d; color: #b5c4bb; display: flex; align-items: center; gap: 5px"><span style="width: 7px; height: 7px; border-radius: 4px; background: #4ade80"></span>모델 준비됨</span>
+    <button aria-label="라이트/다크 모드 전환" style="width: 44px; height: 44px; border-radius: 22px; border: 1px solid #23332b; background: #131d18; color: #eef3ee; display: flex; align-items: center; justify-content: center">
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"></path></svg>
+    </button>
+  </header>
+
+  <h1 style="margin: 14px 20px 0; font-size: 30px; line-height: 1.2; font-weight: 900; letter-spacing: -0.6px">영상만 올리면<br><span style="color: #c6f432">점수는 저절로.</span></h1>
+  <p style="margin: 8px 20px 0; font-size: 13px; line-height: 1.55; color: #b5c4bb">복식 경기 영상을 올리고, 점수를 셀 방법을 고르세요. 어느 쪽이든 마지막에 점수판이 합성된 영상을 받아요.</p>
+
+  <a href="Mode.dc.html" style="margin: 14px 20px 0; height: 132px; border-radius: 20px; border: 2px dashed #3d5a49; background: #12201a; color: #eef3ee; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; position: relative; overflow: hidden">
+    <svg width="210" height="132" viewBox="0 0 210 132" fill="none" stroke="#2b4537" stroke-width="1.5" aria-hidden="true" style="position: absolute; inset: 0; margin: auto"><path d="M60 14h90l34 104H26z"></path><path d="M105 14v104M43 66h124"></path></svg>
+    <span style="position: relative; width: 44px; height: 44px; border-radius: 22px; background: #c6f432; color: #0d1512; display: flex; align-items: center; justify-content: center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 16V4M6 10l6-6 6 6M4 20h16"></path></svg></span>
+    <span style="position: relative; font-size: 16px; font-weight: 700">영상 고르기</span>
+    <span style="position: relative; font-size: 12px; color: #9fb0a6">mp4 · mov · 갤러리에서 고르거나 바로 촬영</span>
+  </a>
+
+  <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 10px 20px 0">
+    <div style="padding: 10px 12px; border-radius: 14px; background: #131d18"><div style="font-size: 13px; font-weight: 700; color: #c6f432">AI 자동 분석</div><div style="font-size: 11px; color: #9fb0a6; margin-top: 2px; line-height: 1.45">코트와 선수만 알려 주면 서브를 찾아 점수를 셉니다</div></div>
+    <div style="padding: 10px 12px; border-radius: 14px; background: #131d18"><div style="font-size: 13px; font-weight: 700">직접 기록 <span style="font-size: 10px; color: #0d1512; background: #c6f432; padding: 1px 5px; border-radius: 5px">설정 없이 바로</span></div><div style="font-size: 11px; color: #9fb0a6; margin-top: 2px; line-height: 1.45">영상을 보며 득점할 때마다 A · B만 누르면 끝</div></div>
+  </div>
+  <p style="margin: 6px 20px 0; font-size: 11px; color: #9fb0a6">영상을 올리면 바로 고를 수 있어요 · 나중에 바꿔도 돼요</p>
+
+  <h2 style="margin: 18px 20px 8px; font-size: 15px; font-weight: 700">이어서 작업하기 <span style="font-size: 12px; color: #9fb0a6; font-weight: 500">3개</span></h2>
+  <div style="display: flex; flex-direction: column; gap: 6px; padding: 0 20px">
+    <sc-for list="{{recent}}" as="m" hint-placeholder-count="3">
+      <div style="display: flex; align-items: center; gap: 10px; padding: 8px; border-radius: 14px; background: #131d18">
+        <a href="{{m.go}}" style="display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; color: #eef3ee">
+          <span style="width: 64px; height: 40px; border-radius: 8px; background: #24543b; flex-shrink: 0; display: flex; align-items: center; justify-content: center"><svg width="44" height="30" viewBox="0 0 44 30" fill="none" stroke="#dfeee5" stroke-width="1" aria-hidden="true"><path d="M13 3h18l8 24H5z"></path><path d="M22 3v24M9 15h26"></path></svg></span>
+          <span style="min-width: 0"><span style="display: block; font-size: 13px; font-weight: 700">{{m.name}}</span><span style="display: block; font-size: 11px; color: #9fb0a6; margin-top: 1px">{{m.meta}}</span></span>
+        </a>
+        <button aria-label="삭제" style="width: 36px; height: 36px; border: none; background: transparent; color: #7d8f85; display: flex; align-items: center; justify-content: center"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"></path></svg></button>
+      </div>
+    </sc-for>
+  </div>
+  <p style="margin: auto 20px 22px; font-size: 11px; color: #7d8f85; text-align: center">카메라가 고정된 영상을 가정해요 (직접 기록은 움직여도 괜찮아요)</p>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {
+      recent: [
+        { name: '수요 정기전 1경기', meta: '23:41 · 1920×1080 · AI 분석 완료', go: 'Result.dc.html' },
+        { name: '수요 정기전 2경기', meta: '19:05 · 1920×1080 · 선수 선택 단계', go: 'AutoPlayers.dc.html' },
+        { name: '연습 게임', meta: '16:12 · 1280×720 · 직접 기록 · 저장됨', go: 'MSave.dc.html' }
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>

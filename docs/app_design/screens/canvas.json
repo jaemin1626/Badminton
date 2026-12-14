@@ -1,0 +1,19 @@
+{"v":3,"createdOnFiles":{"v":1,"at":"2026-12-14T07:26:19Z"},"title":"Smash Score 앱 화면 시안","launch":{"view":"canvas"},"pages":[],"boards":{
+"Main.dc.html":{"x":0,"y":0,"w":390,"h":844,"title":"1. 메인","is_interactive":true},
+"Mode.dc.html":{"x":470,"y":0,"w":390,"h":844,"title":"2. 방식 고르기","is_interactive":true},
+"AutoFrame.dc.html":{"x":0,"y":1244,"w":390,"h":844,"title":"3-1a. 프레임 선택","is_interactive":true},
+"AutoCourt.dc.html":{"x":470,"y":1244,"w":390,"h":844,"title":"3-1b. 코트 지정","is_interactive":true},
+"AutoPlayers.dc.html":{"x":940,"y":1244,"w":390,"h":844,"title":"3-1c. 선수 선택","is_interactive":true},
+"AutoMatch.dc.html":{"x":1410,"y":1244,"w":390,"h":844,"title":"3-1d. 경기 설정 (필수만 위, 나머지는 접기)","is_interactive":true},
+"Analyze.dc.html":{"x":1880,"y":1244,"w":390,"h":844,"title":"3-1e. 분석 중","is_interactive":true},
+"Review.dc.html":{"x":2350,"y":1244,"w":390,"h":844,"title":"3-1f. 점수 수정 (의심 서브 검토)","is_interactive":true},
+"Result.dc.html":{"x":2820,"y":1244,"w":390,"h":1280,"title":"4-1. AI 결과 · 저장 (스크롤 전체)","is_interactive":true},
+"MSetup.dc.html":{"x":0,"y":3204,"w":390,"h":844,"title":"3-2a. 직접 기록 · 경기 설정 (필수만 위, 나머지는 접기)","is_interactive":true},
+"Manual.dc.html":{"x":470,"y":3204,"w":390,"h":844,"title":"3-2b. 직접 기록 · 득점 기록","is_interactive":true},
+"MSave.dc.html":{"x":940,"y":3204,"w":390,"h":1010,"title":"4-2. 직접 기록 결과 · 저장 (스크롤 전체)","is_interactive":true}
+},"order":["Main.dc.html","Mode.dc.html","AutoFrame.dc.html","AutoCourt.dc.html","AutoPlayers.dc.html","AutoMatch.dc.html","Analyze.dc.html","Review.dc.html","Result.dc.html","MSetup.dc.html","Manual.dc.html","MSave.dc.html"],
+"notes":{"title":{"x":0,"y":-300,"text":"공통 · 메인과 방식 고르기","kind":"title1","maxW":860},
+"autoT":{"x":0,"y":944,"text":"AI 자동 분석 흐름","kind":"title1","maxW":3210},
+"manT":{"x":0,"y":2904,"text":"직접 기록 흐름","kind":"title1","maxW":1330},
+"flow":{"x":1000,"y":0,"w":520,"text":"지금 웹(app/static) 기능에 맞춘 시안이에요. 웹의 단계 그대로: 프레임 선택 → 코트 지정 → 선수 선택 → 경기 설정 → 분석 → 점수 수정 → 결과. 키보드 단축키는 휴대폰에 맞게 버튼으로 바꿨어요. 재생(Play)으로 눌러 볼 수 있어요.","fill":"green"}},
+"designSystems":[]}

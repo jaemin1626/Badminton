@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>선수 선택</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Noto+Sans+KR:wght@400;500;700;900&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+button,input{font-family:inherit}
+input::placeholder{color:#7d8f85}
+a{color:#c6f432;text-decoration:none}a:hover{color:#dcff6a}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; box-sizing: border-box; background: #0d1512; color: #eef3ee; font-family: 'Noto Sans KR', sans-serif; display: flex; flex-direction: column; position: relative; overflow: hidden">
+  <header style="display: flex; align-items: center; gap: 6px; padding: 20px 12px 4px">
+    <a href="AutoCourt.dc.html" aria-label="뒤로" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; color: #eef3ee"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"></path></svg></a>
+    <span style="font-size: 16px; font-weight: 700; flex: 1">선수 선택</span>
+    <span style="font-size: 11px; font-weight: 700; padding: 4px 9px; border-radius: 999px; background: #16251d; color: {{tabColor}}">{{tabName}} 선택 중</span>
+  </header>
+  <div style="padding: 0 20px">
+    <div style="display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px"><div style="height: 4px; border-radius: 2px; background: #c6f432"></div><div style="height: 4px; border-radius: 2px; background: #c6f432"></div><div style="height: 4px; border-radius: 2px; background: #c6f432"></div><div style="height: 4px; border-radius: 2px; background: #23332b"></div><div style="height: 4px; border-radius: 2px; background: #23332b"></div><div style="height: 4px; border-radius: 2px; background: #23332b"></div></div>
+  </div>
+  <p style="margin: 12px 20px 8px; font-size: 12px; line-height: 1.5; color: #9fb0a6">팀을 고른 뒤 영상에서 선수 박스를 누르세요. 다시 누르면 해제돼요. 점선 박스는 코트 밖 사람(심판 · 관중)이에요.</p>
+
+  <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; margin: 0 20px; padding: 3px; border-radius: 12px; background: #131d18">
+    <sc-for list="{{tabs}}" as="t" hint-placeholder-count="3"><button onClick="{{t.pick}}" style="height: 36px; border-radius: 9px; border: none; background: {{t.bg}}; color: {{t.fg}}; font-size: 13px; font-weight: 700">{{t.label}}</button></sc-for>
+  </div>
+
+  <div style="margin: 10px 12px 0; height: 196px; border-radius: 16px; background: #2b5f44; position: relative; overflow: hidden">
+    <svg width="366" height="196" viewBox="0 0 366 196" fill="none" aria-hidden="true" style="position: absolute; inset: 0"><path d="M0 0h366v34H0z" fill="#1c3a2b"></path><path d="M118 38h130l64 158H54z" fill="#2f7a52" stroke="#eef6f0" stroke-width="2"></path><path d="M183 38v158M84 112h198" stroke="#eef6f0" stroke-width="1.3"></path></svg>
+    <sc-for list="{{people}}" as="p" hint-placeholder-count="6">
+      <button onClick="{{p.click}}" aria-label="{{p.aria}}" style="position: absolute; left: {{p.x}}px; top: {{p.y}}px; width: {{p.w}}px; height: {{p.h}}px; border: 2.5px {{p.line}} {{p.color}}; border-radius: 6px; background: {{p.fill}}; padding: 0">
+        <span style="position: absolute; left: -2px; top: -19px; font-size: 10px; font-weight: 700; padding: 1px 5px; border-radius: 5px; background: {{p.color}}; color: #0d1512; white-space: nowrap">{{p.tag}}</span>
+        <svg width="100%" height="100%" viewBox="0 0 20 40" preserveAspectRatio="xMidYMax meet" aria-hidden="true"><circle cx="10" cy="8" r="5" fill="#0d1512" opacity="0.55"></circle><path d="M3 40V22a7 7 0 0 1 14 0v18z" fill="#0d1512" opacity="0.55"></path></svg>
+      </button>
+    </sc-for>
+  </div>
+
+  <div style="display: flex; gap: 8px; margin: 10px 20px 0">
+    <button style="flex: 1; height: 40px; border-radius: 12px; border: 1px solid #2c3f35; background: #131d18; color: #eef3ee; font-size: 13px">자동으로 1차 선수 지정</button>
+    <button style="height: 40px; padding: 0 12px; border-radius: 12px; border: 1px solid #2c3f35; background: transparent; color: #b5c4bb; font-size: 12px">선수 다시 찾기</button>
+  </div>
+  <p style="margin: 6px 20px 0; font-size: 11px; color: #c6f432">✓ 자동으로 지정했어요 (위쪽 = 팀 A, 아래쪽 = 팀 B). 틀린 선수만 고치세요</p>
+
+  <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 10px 20px 0">
+    <div style="padding: 10px; border-radius: 14px; background: #111f2c; border: 1px solid #23405c">
+      <input value="팀 A" aria-label="팀 A 이름" style="width: 100%; box-sizing: border-box; height: 32px; border: none; border-bottom: 1px solid #23405c; background: transparent; color: #6fb3ff; font-size: 14px; font-weight: 700; padding: 0 2px">
+      <input aria-label="팀 A 선수A 이름" placeholder="선수A 이름" style="width: 100%; box-sizing: border-box; height: 34px; margin-top: 6px; border-radius: 8px; border: none; border-left: 4px solid #1f5eff; background: #0d1512; color: #eef3ee; padding: 0 8px; font-size: 12px">
+      <input aria-label="팀 A 선수B 이름" placeholder="선수B 이름" style="width: 100%; box-sizing: border-box; height: 34px; margin-top: 4px; border-radius: 8px; border: none; border-left: 4px solid #36c5ff; background: #0d1512; color: #eef3ee; padding: 0 8px; font-size: 12px">
+    </div>
+    <div style="padding: 10px; border-radius: 14px; background: #2a1614; border: 1px solid #5c2b26">
+      <input value="팀 B" aria-label="팀 B 이름" style="width: 100%; box-sizing: border-box; height: 32px; border: none; border-bottom: 1px solid #5c2b26; background: transparent; color: #ff8a7a; font-size: 14px; font-weight: 700; padding: 0 2px">
+      <input aria-label="팀 B 선수A 이름" placeholder="선수A 이름" style="width: 100%; box-sizing: border-box; height: 34px; margin-top: 6px; border-radius: 8px; border: none; border-left: 4px solid #e5302a; background: #0d1512; color: #eef3ee; padding: 0 8px; font-size: 12px">
+      <input aria-label="팀 B 선수B 이름" placeholder="선수B 이름" style="width: 100%; box-sizing: border-box; height: 34px; margin-top: 4px; border-radius: 8px; border: none; border-left: 4px solid #ff8f3a; background: #0d1512; color: #eef3ee; padding: 0 8px; font-size: 12px">
+    </div>
+  </div>
+  <p style="margin: 8px 20px 0; font-size: 12px; font-weight: 700; color: {{checkColor}}">{{check}}</p>
+
+  <div style="position: absolute; left: 20px; right: 20px; bottom: 24px">
+    <a href="AutoMatch.dc.html" style="height: 54px; border-radius: 16px; background: {{ctaBg}}; color: #0d1512; font-weight: 700; font-size: 16px; display: flex; align-items: center; justify-content: center">다음 · 경기 설정</a>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(p) { super(p); this.state = { tab: 'A', who: ['A', 'A', 'B', 'B', null, 'R'] }; }
+  renderVals() {
+    const s = this.state;
+    const boxes = [
+      { x: 132, y: 50, w: 22, h: 44 }, { x: 204, y: 58, w: 22, h: 44 },
+      { x: 104, y: 122, w: 30, h: 60 }, { x: 222, y: 118, w: 30, h: 60 },
+      { x: 14, y: 70, w: 24, h: 48 }, { x: 326, y: 86, w: 24, h: 48 }
+    ];
+    const look = { A: ['#6fb3ff', 'rgba(111,179,255,0.18)', '팀 A'], B: ['#ff8a7a', 'rgba(255,138,122,0.18)', '팀 B'], R: ['#f5c400', 'rgba(245,196,0,0.15)', '심판'] };
+    const nA = s.who.filter((v) => v === 'A').length, nB = s.who.filter((v) => v === 'B').length, ok = nA === 2 && nB === 2;
+    const tabs = [['A', '팀 A'], ['B', '팀 B'], ['R', '심판']];
+    return {
+      tabName: look[s.tab][2], tabColor: look[s.tab][0],
+      tabs: tabs.map(([k, label]) => ({ label, bg: s.tab === k ? look[k][0] : 'transparent', fg: s.tab === k ? '#0d1512' : '#b5c4bb', pick: () => this.setState({ tab: k }) })),
+      people: boxes.map((b, i) => {
+        const w = s.who[i], l = w ? look[w] : ['#c8d3cc', 'rgba(0,0,0,0.15)', '코트 밖'];
+        return { ...b, color: l[0], fill: l[1], tag: l[2], line: w ? 'solid' : 'dashed', aria: (i + 1) + '번 사람, ' + l[2],
+          click: () => { const n = s.who.slice(); n[i] = n[i] === s.tab ? null : s.tab; this.setState({ who: n }); } };
+      }),
+      check: ok ? '✓ 팀마다 2명씩 정했어요' : '! 팀 A ' + nA + '명 · 팀 B ' + nB + '명 — 팀마다 2명씩 골라 주세요',
+      checkColor: ok ? '#c6f432' : '#ffb35c', ctaBg: ok ? '#c6f432' : '#56622f'
+    };
+  }
+}
+</script>
+</body>
+</html>
