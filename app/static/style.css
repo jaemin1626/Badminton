@@ -197,7 +197,6 @@ aside{display:flex;flex-direction:column;gap:14px;min-width:0}
 .sb-bg{fill:rgba(8,14,11,.86);stroke:rgba(255,255,255,.12)}
 .sb-head{font:700 15px "Barlow Condensed","Noto Sans KR",sans-serif;letter-spacing:2px;fill:var(--accent)}
 .sb-name{font:700 24px "Noto Sans KR",sans-serif;fill:#fff;dominant-baseline:central}
-.sb-tag{font:700 12px "Noto Sans KR",sans-serif;dominant-baseline:central}
 .sb-score{font:800 40px "Barlow Condensed","Noto Sans KR",sans-serif;fill:#fff;text-anchor:middle;dominant-baseline:central}
 .sb-pop{animation:pop .45s var(--ease);transform-box:fill-box;transform-origin:center}
 @keyframes pop{0%{transform:scale(1.45)}100%{transform:scale(1)}}
@@ -420,6 +419,7 @@ a.cta small{font:600 12px "Noto Sans KR",sans-serif;letter-spacing:0;opacity:.85
 .checks li.opt{color:var(--muted)}
 .checks li.opt i{background:transparent;border:1px dashed currentColor}
 .sw-in{width:100%;background:var(--bg2);border:1px solid var(--line);border-radius:10px;padding:10px 12px;color:var(--ink);font:14px inherit}
+.board-scale-field input[type=range]{width:100%;accent-color:var(--accent)}
 .hint-s{font-size:12px;color:var(--muted);margin:4px 0 0}
 .sw-note{margin-bottom:6px}
 .fin-fit{background:var(--bg2);border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin:0 0 12px}
@@ -914,3 +914,46 @@ main.m-save{grid-template-columns:minmax(0,1fr) 380px;max-width:1180px}
 .out-box{align-items:flex-start}
 .out-box span{flex:1}
 .out-box .icon-btn{margin-top:6px;display:inline-flex}
+
+/* ---------------- 모바일 설치형 웹앱 ---------------- */
+.mobile-home-nav{display:none}
+@media (max-width:640px){
+  html,body{min-height:100%;overscroll-behavior-x:none}
+  body{padding-bottom:env(safe-area-inset-bottom)}
+  header{gap:8px;padding:calc(8px + env(safe-area-inset-top)) 12px 8px}
+  .brand{gap:7px;font-size:21px}
+  .brand .logo{width:34px;height:34px}
+  #themeBtn{width:38px;height:38px;padding:0;justify-content:center}
+  #themeLabel{display:none}
+  .install-btn{height:36px;padding:0 10px;font-size:12px}
+  .stepper{padding-top:10px;padding-bottom:2px;scroll-snap-type:x proximity}
+  .step{scroll-snap-align:start;min-width:108px;padding:8px 10px;gap:8px}
+  main{padding-top:12px;padding-bottom:20px}
+  .upload-hero{min-height:0;gap:16px;padding:18px 14px}
+  .upload-hero h1{font-size:clamp(38px,11vw,56px);line-height:.98}
+  .upload-hero .lead{font-size:14px;line-height:1.55;margin-bottom:12px}
+  .drop{aspect-ratio:0.9;max-height:360px;max-width:100%;transform:none}
+  .drop:hover,.drop.over{transform:none}
+  .recent-list.scroll{max-height:none;overflow:visible}
+  .recent-item{grid-template-columns:76px minmax(0,1fr) auto;gap:9px;padding:7px}
+  .recent-item img{width:76px}
+  .mobile-home-nav{position:fixed;left:0;right:0;bottom:0;z-index:25;display:grid;grid-template-columns:1fr 1fr;
+    padding:6px 12px calc(6px + env(safe-area-inset-bottom));border-top:1px solid var(--line);
+    background:color-mix(in srgb,var(--panel) 94%,transparent);backdrop-filter:blur(14px)}
+  .mobile-home-nav button{display:grid;justify-items:center;gap:2px;min-height:48px;border:0;border-radius:10px;background:transparent;color:var(--muted);font:600 11px/1.2 "Noto Sans KR",sans-serif}
+  .mobile-home-nav button span{font-size:20px;line-height:1}
+  .mobile-home-nav button[aria-current="true"]{color:var(--court);background:color-mix(in srgb,var(--court) 9%,transparent)}
+  :root[data-theme="dark"] .mobile-home-nav button[aria-current="true"]{color:var(--accent)}
+  body:has(.mobile-home-nav){padding-bottom:calc(68px + env(safe-area-inset-bottom))}
+  .toast{bottom:calc(78px + env(safe-area-inset-bottom))}
+}
+@media (max-width:360px){
+  header{padding-left:9px;padding-right:9px}
+  .brand{font-size:19px}
+  .brand .logo{width:30px;height:30px}
+}
+
+/* 관리자 전용(실험·정답 라벨 연결) 버튼은 일반 회원에게 숨긴다 */
+body:not(.is-admin) .admin-only { display: none !important; }
+body.is-admin .admin-hide { display: none !important; }
+.keep-note { margin: 10px 2px 0; font-size: 13px; line-height: 1.5; color: var(--muted); word-break: keep-all; }

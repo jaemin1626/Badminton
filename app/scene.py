@@ -5,6 +5,7 @@ DINOv2: Apache 2.0 (facebookresearch/dinov2). 처음 한 번 torch.hub 로 내�
 """
 from __future__ import annotations
 
+import os
 import threading
 from functools import lru_cache
 from pathlib import Path
@@ -22,7 +23,11 @@ _lock = threading.Lock()
 
 
 def device() -> torch.device:
-    return torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    if torch.cuda.is_available():
+        return torch.device("cuda")
+    if os.environ.get("BADMINTON_REQUIRE_GPU") == "1":
+        raise RuntimeError("GPU 추론이 설정됐지만 CUDA GPU를 사용할 수 없어요")
+    return torch.device("cpu")
 
 
 @lru_cache(maxsize=1)

@@ -18,11 +18,13 @@ from pathlib import Path
 import cv2
 import numpy as np
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
 from . import analysis as A
+from . import auth as AUTH
 from . import court as C
 from . import server_model as SM
 from .render import make_preview, render_highlight, render_overlay
@@ -40,9 +42,74 @@ async def no_stale_pages(request: Request, call_next):
     """화면 파일(html·js·css)은 매번 최신인지 확인하게 한다 (고친 뒤 예전 화면이 보이는 문제 방지)."""
     resp = await call_next(request)
     path = request.url.path
-    if path in ("/", "/label", "/label/video", "/label/motion") or path.startswith("/static/"):
+    if path in ("/", "/login", "/admin", "/sw.js", "/label", "/label/video", "/label/motion") or path.startswith("/static/"):
         resp.headers["Cache-Control"] = "no-cache"
+    if path.startswith("/api/auth/") or path.startswith("/auth/"):
+        resp.headers["Cache-Control"] = "no-store"
     return resp
+
+
+@app.middleware("http")
+async def require_authenticated_owner(request: Request, call_next):
+    path = request.url.path
+    public = (
+        path == "/login"
+        or path == "/sw.js"
+        or path.startswith("/static/")
+        or path in {"/api/auth/me", "/api/auth/providers", "/auth/logout"}
+        or path.startswith("/auth/login/")
+        or path.startswith("/auth/callback/")
+    )
+    if public:
+        return await call_next(request)
+
+    user = await run_in_threadpool(AUTH.user_from_cookie, request.cookies.get(AUTH.SESSION_COOKIE))
+    if user is None:
+        if path.startswith("/api/"):
+            return JSONResponse({"detail": "로그인이 필요해요"}, status_code=401)
+        return RedirectResponse("/login", status_code=303)
+    if user["status"] != "active":
+        if path.startswith("/api/"):
+            return JSONResponse({"detail": "관리자 승인이 필요해요", "status": user["status"]}, status_code=403)
+        return RedirectResponse("/login", status_code=303)
+    request.state.user = user
+
+    if user["role"] != "admin":
+        # 관리자 전용: 회원 관리 · 실험 · 정답 라벨. /api/court/fit 은 운영 화면 코트 지정이 쓰는 순수 계산이라 회원도 쓴다
+        admin_page = path in {"/admin", "/lab", "/label"} or path.startswith("/label/")
+        admin_api = (path.startswith("/api/auth/admin/") or path.startswith("/api/lab/")
+                     or path.startswith("/api/img/") or (path.startswith("/api/court/") and path != "/api/court/fit"))
+        if admin_page:
+            return RedirectResponse("/", status_code=303)
+        if admin_api:
+            return JSONResponse({"detail": "관리자만 사용할 수 있어요"}, status_code=403)
+
+    if request.method == "POST" and path == "/api/videos":
+        try:
+            size = int(request.headers.get("content-length") or 0)
+        except ValueError:
+            size = 0
+        if size > MAX_UPLOAD + (1 << 20):
+            return JSONResponse({"detail": UPLOAD_TOO_BIG}, status_code=413)
+
+    if request.method in {"POST", "PUT", "PATCH", "DELETE"}:
+        if not AUTH.same_origin(request):
+            return JSONResponse({"detail": "요청 출처를 확인할 수 없어요"}, status_code=403)
+
+    if user["role"] != "admin":
+        parts = path.split("/")
+        video_id = None
+        if len(parts) > 3 and parts[1:3] == ["api", "videos"]:
+            video_id = parts[3]
+        elif len(parts) > 3 and parts[1:3] == ["api", "lab"]:
+            video_id = parts[3]
+        elif len(parts) > 3 and parts[1:3] == ["api", "jobs"]:
+            job = JOBS.get(parts[3])
+            if job is not None:
+                video_id = job.vid
+        if video_id and await run_in_threadpool(AUTH.video_owner, video_id) != user["id"]:
+            return JSONResponse({"detail": "이 영상에 접근할 권한이 없어요"}, status_code=404)
+    return await call_next(request)
 
 # ---------------------------------------------------------------- 저장소
 # 영상 ID = data/videos 아래 폴더 이름. 영상 파일 이름에서 만든다 (예: match.mp4 → match)
@@ -69,14 +136,22 @@ def vdir(vid: str) -> Path:
 
 def read_json(p: Path, default=None):
     try:
-        return json.loads(p.read_text())
-    except (FileNotFoundError, json.JSONDecodeError):
+        raw = p.read_bytes()
+    except FileNotFoundError:
+        return default
+    try:
+        text = raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        text = raw.decode("cp949", errors="replace")
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
         return default
 
 
 def write_json(p: Path, obj):
     tmp = p.with_suffix(".tmp")
-    tmp.write_text(json.dumps(obj, ensure_ascii=False, indent=2))
+    tmp.write_text(json.dumps(obj, ensure_ascii=False, indent=2), encoding="utf-8")
     tmp.replace(p)
 
 
@@ -163,7 +238,7 @@ def submit(job: Job, fn, pool=GPU_POOL):
         except Exception as e:  # noqa: BLE001
             job.state, job.error = "error", f"{type(e).__name__}: {e}"
             traceback.print_exc()
-            (d / f"{job.kind}_error.log").write_text(traceback.format_exc())
+            (d / f"{job.kind}_error.log").write_text(traceback.format_exc(), encoding="utf-8")
         finally:
             write_json(d / f"job_{job.kind}.json", job.to_dict())
 
@@ -185,9 +260,19 @@ def index():
     return FileResponse(STATIC / "index.html")
 
 
+@app.get("/sw.js", include_in_schema=False)
+def service_worker():
+    return FileResponse(
+        STATIC / "sw.js",
+        media_type="application/javascript",
+        headers={"Service-Worker-Allowed": "/"},
+    )
+
+
 @app.get("/api/health")
 def health():
     import onnxruntime as ort
+    from . import scene as SC
     det = (ROOT / "Models/Detector/detect.i1120x640.onnx").exists()
     pose = any((ROOT / "Models/PoseEstimation").glob("*.onnx"))
     loaded = {}
@@ -197,7 +282,8 @@ def health():
             loaded = {"detector": _models["det"].sess.get_providers()[0], "pose": _models["pose"].sess.get_providers()[0]}
     except Exception:
         pass
-    return {"ok": det and pose, "detector": det, "pose": pose, "providers": ort.get_available_providers(), "loaded": loaded}
+    return {"ok": det and pose, "detector": det, "pose": pose, "providers": ort.get_available_providers(),
+            "loaded": loaded, "dino_device": str(SC.device())}
 
 
 # ---------------------------------------------------------------- 영상
@@ -217,24 +303,52 @@ def probe(path: Path) -> dict:
     return {"fps": round(fps, 3), "frames": n, "width": w, "height": h, "duration": round(n / fps, 2), "codec": codec}, img
 
 
+MAX_UPLOAD = 1 << 30   # 영상 하나 최대 1GB
+UPLOAD_TOO_BIG = "영상은 1GB까지 올릴 수 있어요"
+
+
+def _busy(vid: str) -> bool:
+    return any(j.vid == vid and j.state in {"queued", "running"} for j in list(JOBS.values()))
+
+
 @app.post("/api/videos")
-async def upload(file: UploadFile = File(...)):
+async def upload(request: Request, file: UploadFile = File(...)):
+    """회원은 계정마다 가장 최근 영상 1개만 보관한다: 새 영상을 다 받으면 이전 영상은 기록까지 지운다 (관리자 제외)."""
     ext = Path(file.filename or "video.mp4").suffix.lower()
     if ext not in {".mp4", ".mov", ".m4v", ".mkv", ".avi", ".webm"}:
         raise HTTPException(400, "mp4 · mov · mkv · avi · webm 파일만 올릴 수 있어요")
+    user = request.state.user
+    keep_one = user["role"] != "admin"
+    old = AUTH.videos_of(user["id"]) if keep_one else []
+    if any(_busy(v) for v in old):
+        raise HTTPException(409, "이전 영상 작업(변환 · 분석 · 영상 만들기)이 끝난 뒤에 새 영상을 올려 주세요")
     with _reg_lock:
         vid = name_id(file.filename or "video")
         d = DATA / vid
         d.mkdir(parents=True)
     dst = d / f"source{ext}"
     try:
+        size = 0
         with open(dst, "wb") as f:
             while chunk := await file.read(8 << 20):
+                size += len(chunk)
+                if size > MAX_UPLOAD:
+                    raise HTTPException(413, UPLOAD_TOO_BIG)
                 f.write(chunk)
-    except Exception:
+    except BaseException:
         shutil.rmtree(d, ignore_errors=True)
         raise
-    return _register(vid, d, dst, file.filename or dst.name)
+    meta = _register(vid, d, dst, file.filename or dst.name)
+    AUTH.assign_video(vid, user["id"])
+    removed = []
+    for v in old:   # 새 영상이 제대로 등록된 뒤에만 지운다 (업로드 실패로 이전 영상을 잃지 않게)
+        if v != vid and not _busy(v):
+            try:
+                _remove_video(v)
+                removed.append(v)
+            except Exception:  # noqa: BLE001
+                traceback.print_exc()
+    return {**meta, "removed": removed}
 
 
 VIDEO_EXT = {".mp4", ".mov", ".m4v", ".mkv", ".avi", ".webm"}
@@ -305,14 +419,22 @@ def _link_source(src: Path, dst: Path):
 
 
 @app.get("/api/videos")
-def list_videos():
-    register_local_files()
+def list_videos(request: Request):
+    user = request.state.user
+    if user["role"] == "admin":
+        register_local_files()
     out = []
     for d in sorted(DATA.iterdir(), key=lambda p: p.stat().st_mtime, reverse=True):
         if not d.is_dir():  # data/videos 에 영상 파일을 직접 넣어 둔 경우 등
             continue
         meta = read_json(d / "meta.json")
         if meta:
+            owner_id = AUTH.video_owner(meta.get("id", d.name))
+            if owner_id is None and user["role"] == "admin":
+                AUTH.assign_video(meta.get("id", d.name), user["id"])
+                owner_id = user["id"]
+            if user["role"] != "admin" and owner_id != user["id"]:
+                continue
             meta["has_result"] = (d / "result.json").exists()
             out.append(meta)
     return out
@@ -333,14 +455,19 @@ def get_video(vid: str):
     return meta
 
 
-@app.delete("/api/videos/{vid}")
-def delete_video(vid: str):
+def _remove_video(vid: str):
     d = vdir(vid)
     with _cap_lock:
         cap = _caps.pop(str(d), None)
         if cap:
             cap.release()
     shutil.rmtree(d)
+    AUTH.unassign_video(vid)
+
+
+@app.delete("/api/videos/{vid}")
+def delete_video(vid: str):
+    _remove_video(vid)
     return {"ok": True}
 
 
@@ -373,7 +500,15 @@ def patch_meta(vid: str, body: dict):
 
 @app.get("/api/videos/{vid}/thumb")
 def thumb(vid: str):
-    return FileResponse(vdir(vid) / "thumb.jpg", media_type="image/jpeg")
+    d = vdir(vid)
+    p = d / "thumb.jpg"
+    if not p.is_file():   # 예전에 등록한 영상 등 썸네일이 없으면 첫 프레임으로 다시 만든다
+        try:
+            img = read_frame(d, 0)
+        except Exception:  # noqa: BLE001
+            raise HTTPException(404, "썸네일을 만들 수 없어요")
+        cv2.imwrite(str(p), cv2.resize(img, (320, round(img.shape[0] * 320 / img.shape[1]))))
+    return FileResponse(p, media_type="image/jpeg")
 
 
 @app.get("/api/videos/{vid}/frames/{idx}")
@@ -460,9 +595,11 @@ class CourtAutoReq(BaseModel):
 def court_auto(vid: str, req: CourtAutoReq):
     """이 프레임에서 코트를 자동으로 찾아 코트 지정 화면용 점·라인(1차 값)을 돌려준다. 사용자가 끌어서 고친다."""
     from . import court_auto as CA
+    from . import vision as V
     d = vdir(vid)
     img = read_frame(d, req.frame)
-    feet = [C.foot_point(np.array(p["box"]), np.array(p["kps"])) for p in _detect(img)]
+    people_detection = V.DET_PATH.is_file() and any(V.POSE_DIR.glob("*.onnx"))
+    feet = [C.foot_point(np.array(p["box"]), np.array(p["kps"])) for p in _detect(img)] if people_detection else []
     H, info = CA.find(img, feet)
     if H is None:
         raise HTTPException(422, f"코트를 자동으로 찾지 못했어요: {info['why']}. 직접 찍어 주세요")
@@ -470,7 +607,8 @@ def court_auto(vid: str, req: CourtAutoReq):
     info["alts"] = [CA.handles(a, w, h) for a in info.get("alts", [])[1:]]   # 다른 후보 (고르기 화면용 · 첫째는 본 결과)
     # 확실: 선수가 양쪽 반코트에 3명 이상 들어가고, 화면 안 코트 라인의 절반 이상이 실제 라인 위
     return {"frame": req.frame, **CA.handles(H, w, h), **info,
-            "sure": bool(info["players"] >= 3 and info["line_ratio"] >= 0.5)}
+            "sure": bool(info["players"] >= 3 and info["line_ratio"] >= 0.5),
+            "people_detection": people_detection}
 
 
 _MASKS: dict = {}   # (vid, frame) → 라인 후보 거리 변환 등 (반코트 찍는 동안 같은 프레임을 여러 번 쓴다)
@@ -1178,6 +1316,7 @@ def tracks(vid: str, start: int = 0, end: int | None = None):
 class BoardReq(BaseModel):
     ours: str | None = None         # "A" / "B"
     ours_row: str | None = None     # "top" / "bottom"
+    scoreboard_scale: float | None = None  # 점수판 배율 (0.6~1.6)
     tournament: str | None = None   # 대회명 (오른쪽 위 · 파일 이름)
     event: str | None = None        # 종목: 남복 · 여복 · 혼복 · 남단 · 여단
     division: str | None = None     # 급수/조 (예: D조)
@@ -1190,6 +1329,10 @@ def patch_board(vid: str, body: BoardReq):
     """스코어보드 표시(우리 팀, 우리 팀 줄 위/아래)만 바꾼다. 점수는 그대로."""
     d = vdir(vid)
     upd = {k: v for k, v in (("ours", body.ours), ("ours_row", body.ours_row)) if v is not None}
+    if body.scoreboard_scale is not None:
+        if not 0.6 <= body.scoreboard_scale <= 1.6:
+            raise HTTPException(400, "스코어보드 크기는 60~160% 사이로 설정해 주세요")
+        upd["scoreboard_scale"] = round(body.scoreboard_scale, 2)
     for k in ("tournament", "event", "division"):
         v = getattr(body, k)
         if v is not None:
@@ -1203,11 +1346,14 @@ def patch_board(vid: str, body: BoardReq):
     if upd.get("ours", "A") not in ("A", "B") or upd.get("ours_row", "top") not in ("top", "bottom"):
         raise HTTPException(400, "잘못된 값이에요")
     res, cfg = read_json(d / "result.json"), read_json(d / "match.json")
+    saved = time.time()
     if res is not None:
         res["setup"].update(upd)
+        res["updated"] = saved
         write_json(d / "result.json", res)
     if cfg is not None:
         cfg.setdefault("match", {}).update(upd)
+        cfg["saved"] = saved
         write_json(d / "match.json", cfg)
     return res["setup"] if res else upd
 
@@ -1386,3 +1532,4 @@ from .lab import router as lab_router  # noqa: E402  (main의 함수들을 쓰�
 app.include_router(lab_router)
 from .imglabel import router as img_router  # noqa: E402  (/label: 비디오·이미지 서브 라벨)
 app.include_router(img_router)
+app.include_router(AUTH.router)

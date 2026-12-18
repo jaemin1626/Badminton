@@ -57,19 +57,24 @@ def scoreboard(state: dict, setup: dict, scale: float, pop: float = 0.0) -> Imag
     s = scale
     ours = setup.get("ours", "A"); opp = "B" if ours == "A" else "A"
     names = {"A": setup.get("nameA", "팀 A"), "B": setup.get("nameB", "팀 B")}
-    Wd, RH, top = int(380 * s), int(58 * s), int(30 * s)
+    title = title_text(setup)
+    Wd, RH = int(380 * s), int(58 * s)
+    top = int((42 if title else 8) * s)
     Ht = top + RH * 2 + int(8 * s)
     img = Image.new("RGBA", (Wd + 4, Ht + 4), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
     d.rounded_rectangle([0, 0, Wd, Ht], radius=int(14 * s), fill=(8, 14, 11, 220), outline=(255, 255, 255, 30))
-    mode = "복식" if setup.get("mode", "doubles") == "doubles" else "단식"
-    tg = setup.get("target", 21)
-    head = f"GAME {state.get('game', 1)} · {f'{tg}점' if tg else '자유'} · {mode}"
-    d.text((int(16 * s), int(21 * s)), head, font=_font("NotoSansKR.ttf", int(13 * s), 700), fill=ACCENT, anchor="ls")
-    rows = ((opp, "상대"), (ours, "우리"))
+    if title:
+        d.rounded_rectangle([int(12 * s), int(11 * s), int(17 * s), top - int(11 * s)], radius=int(3 * s), fill=ACCENT)
+        font = _font("NotoSansKR.ttf", int(14 * s), 700)
+        label = title
+        while d.textlength(label, font=font) > Wd - int(44 * s) and len(label) > 4:
+            label = label[:-2] + "…"
+        d.text((int(28 * s), top // 2), label, font=font, fill=ACCENT, anchor="lm")
+    rows = (opp, ours)
     if setup.get("ours_row") == "top":   # 우리 팀을 윗줄로
         rows = rows[::-1]
-    for i, (t, label) in enumerate(rows):
+    for i, t in enumerate(rows):
         y = top + i * RH
         if i == 1:
             d.line([int(12 * s), y, Wd - int(12 * s), y], fill=(255, 255, 255, 26), width=max(1, int(s)))
@@ -79,17 +84,12 @@ def scoreboard(state: dict, setup: dict, scale: float, pop: float = 0.0) -> Imag
                             outline=(255, 255, 255, 140) if dark else None)
         nf = _font("NotoSansKR.ttf", int(22 * s), 700)
         nm = names[t]
-        while d.textlength(nm, font=nf) > 150 * s and len(nm) > 1:
+        max_name_width = Wd - int(32 * s) - int(150 * s)
+        while d.textlength(nm, font=nf) > max_name_width and len(nm) > 1:
             nm = nm[:-1]
         if nm != names[t]:
             nm = nm[:-1] + "…"
         d.text((int(32 * s), y + RH // 2), nm, font=nf, fill=(255, 255, 255), anchor="lm")
-        tx = int(32 * s + d.textlength(nm, font=nf) + 10 * s)
-        tf = _font("NotoSansKR.ttf", int(12 * s), 700)
-        mine = label == "우리"
-        d.rounded_rectangle([tx, y + RH // 2 - int(11 * s), tx + int(40 * s), y + RH // 2 + int(11 * s)], radius=int(6 * s),
-                            fill=ACCENT if mine else (255, 255, 255, 36))
-        d.text((tx + int(20 * s), y + RH // 2), label, font=tf, fill=ACCENT_INK if mine else (207, 216, 210), anchor="mm")
         if state.get("server") == t:  # 셔틀콕 아이콘
             cx, cy, r = Wd - int(118 * s), y + RH // 2, int(13 * s)
             d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=ACCENT)
@@ -151,40 +151,10 @@ def _end_frame(ev):
 
 
 def title_text(setup: dict) -> str:
-    """오른쪽 위 글: '대회명 / 종목 급수' (예: 한국건강관리협회 / 혼복 D조). 없는 건 뺀다."""
+    """점수판 상단에 함께 표시할 대회명·종목·급수."""
     t = str(setup.get("tournament") or "").strip()
     g = " ".join(x for x in (str(setup.get("event") or "").strip(), str(setup.get("division") or "").strip()) if x)
-    return " / ".join(x for x in (t, g) if x)
-
-
-def title_card(setup: dict, scale: float):
-    """오른쪽 위 대회 표시: [▌대회명  (종목 급수)]. 대회명은 흰 글씨, 종목·급수는 강조색 알약."""
-    tour = str(setup.get("tournament") or "").strip()
-    tag = " ".join(x for x in (str(setup.get("event") or "").strip(), str(setup.get("division") or "").strip()) if x)
-    if not tour and not tag:
-        return None
-    s = scale
-    ft = _font("NotoSansKR.ttf", int(21 * s), 700)
-    fg = _font("NotoSansKR.ttf", int(17 * s), 800)
-    probe = ImageDraw.Draw(Image.new("RGBA", (1, 1)))
-    H = int(50 * s)
-    bar_x, bar_w = int(14 * s), int(5 * s)
-    x = bar_x + bar_w + int(12 * s)
-    tw = int(probe.textlength(tour, font=ft)) if tour else 0
-    gw = int(probe.textlength(tag, font=fg)) + int(26 * s) if tag else 0
-    gap = int(12 * s) if tour and tag else 0
-    W = x + tw + gap + gw + int(10 * s)
-    img = Image.new("RGBA", (W + 2, H + 2), (0, 0, 0, 0))
-    d = ImageDraw.Draw(img)
-    d.rounded_rectangle([0, 0, W, H], radius=int(14 * s), fill=(8, 14, 11, 225), outline=(255, 255, 255, 34))
-    d.rounded_rectangle([bar_x, int(13 * s), bar_x + bar_w, H - int(13 * s)], radius=int(3 * s), fill=ACCENT)
-    if tour:
-        d.text((x, H // 2), tour, font=ft, fill=(255, 255, 255), anchor="lm")
-    if tag:
-        gx = x + tw + gap
-        d.rounded_rectangle([gx, int(10 * s), gx + gw, H - int(10 * s)], radius=int(9 * s), fill=ACCENT)
-        d.text((gx + gw // 2, H // 2 + int(1 * s)), tag, font=fg, fill=ACCENT_INK, anchor="mm")
-    return img
+    return " · ".join(x for x in (t, g) if x)
 
 
 def ffmpeg_exe():
@@ -201,8 +171,10 @@ def render_overlay(src: str, out: str, events: list, setup: dict, progress=None,
     W, H = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)), int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
     total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
     start_frame = max(0, min(int(start_frame or 0), max(total - 1, 0)))
-    scale = W / 1600 * 1.0
-    margin = int(24 * scale)
+    base_scale = W / 1600 * 1.0
+    board_scale = max(0.6, min(1.6, float(setup.get("scoreboard_scale") or 1)))
+    scale = base_scale * board_scale
+    margin = int(24 * base_scale)
     keys, states = timeline_states(events, setup)
     cmd = [ffmpeg_exe(), "-y", "-loglevel", "error",
            "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}", "-r", f"{fps}", "-i", "-",
@@ -211,18 +183,6 @@ def render_overlay(src: str, out: str, events: list, setup: dict, progress=None,
     proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE)
     cache = {}
     pop_frames = int(fps * 0.6)
-
-    title = title_card(setup, scale) if scoreboard_on else None
-    if title is not None:
-        ta = np.asarray(title)
-        t_rgb, t_a = ta[:, :, 2::-1].astype(np.float32), ta[:, :, 3:4].astype(np.float32) / 255.0
-        th, tw = t_rgb.shape[:2]
-        tx = max(0, W - margin - tw)
-
-    def draw_title(img):
-        roi = img[margin:margin + th, tx:tx + tw]
-        h2, w2 = roi.shape[:2]
-        roi[:] = (roi.astype(np.float32) * (1 - t_a[:h2, :w2]) + t_rgb[:h2, :w2] * t_a[:h2, :w2]).astype(np.uint8)
 
     def draw_board(img, f):
         k = bisect.bisect_right(keys, f) - 1
@@ -269,8 +229,6 @@ def render_overlay(src: str, out: str, events: list, setup: dict, progress=None,
             for img, fi in zip(imgs, idx):
                 if scoreboard_on:
                     draw_board(img, fi)
-                if title is not None:
-                    draw_title(img)
                 proc.stdin.write(img.tobytes())
             if progress and (f // batch) % 4 == 0:
                 progress((f - start_frame) / max(total - start_frame, 1), f"{f - start_frame:,} / {total - start_frame:,} 프레임")

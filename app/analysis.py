@@ -399,7 +399,7 @@ def load_tracks(path: Path) -> dict:
 def write_players_csv(tr: dict, path: Path):
     slots = list(tr["slots"])
     occ = tr.get("occ", np.zeros(tr["pos"].shape[:2], np.uint8))
-    with open(path, "w", newline="") as f:
+    with open(path, "w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
         head = ["frame", "t", "slot", "side", "occluded", "conf", "x1", "y1", "x2", "y2", "court_x", "court_y"]
         for k in range(17):

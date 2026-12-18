@@ -74,7 +74,10 @@ def _session(path: Path, u8_mean=False):
     so.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
     so.log_severity_level = 3
     src = str(path) if u8_mean is False else _u8_model(path, u8_mean)
-    return ort.InferenceSession(src, so, providers=providers)
+    session = ort.InferenceSession(src, so, providers=providers)
+    if os.environ.get("BADMINTON_REQUIRE_GPU") == "1" and "CUDAExecutionProvider" not in session.get_providers():
+        raise RuntimeError(f"{path.name} GPU 추론을 요청했지만 CUDAExecutionProvider를 사용할 수 없어요")
+    return session
 
 
 def nms(boxes: np.ndarray, scores: np.ndarray, iou: float) -> list[int]:

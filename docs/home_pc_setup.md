@@ -47,8 +47,9 @@ git checkout ui-movement-edit
 py -3.12 -m venv .venv; .venv\Scripts\pip install -r requirements.txt
 $env:BADMINTON_GPU="0"; .venv\Scripts\uvicorn app.main:app --host 0.0.0.0 --port 8000
 ```
-- Windows 에서는 아직 한 번도 돌려 보지 않았다. 오류가 나면 메시지를 그대로 가져올 것.
-- `run.sh` 는 bash 용이라 Windows 에서는 위 마지막 줄처럼 직접 실행.
+- 위 명령은 Windows 네이티브 Python 환경에서 실행하며, CUDA 지원 PyTorch와 NVIDIA 드라이버가 준비되지 않으면 일부 추론이 CPU로 실행된다.
+- Windows에서 WSL GPU 추론을 쓰려면 Ubuntu-24.04 WSL에 CUDA 지원 `.venv`를 준비한 뒤 프로젝트 루트에서 `.\run-wsl-gpu.ps1`을 실행한다. WSL의 `~/Badminton/.venv`를 사용하고 GPU를 확인할 수 없으면 시작을 거부한다.
+- `run.sh` 는 bash 용이라 Windows에서는 그대로 실행하지 않는다.
 
 ### 2-1. 화면 이미지 모델(DINOv2) 미리 받기 (권장)
 분석 때 상태 모델이 화면 이미지도 본다 (`app/scene.py`, `app/assets/state_img.pt`). 이때 쓰는 DINOv2 ViT-S/14

@@ -26,7 +26,8 @@ const S = {
   cmode: "auto", half: "near", htgt: null, hskip: [], hist: [], autoRes: null, snap: null,   // 코트 지정: 자동 → 반코트 찍기 → 반대편 맞추기 (free = 점·라인 직접)
   people: [], detFrame: -1, detecting: false, assign: {}, activeTeam: "A", showPose: true,
   teams: { A: { name: "팀 A" }, B: { name: "팀 B" } },
-  fmt: { mode: "doubles", first: "A", scoreA: 0, scoreB: 0, target: 21, games_to_win: 1, ours: "A", ours_row: "bottom", scoreboard: true, game: 1 },
+  fmt: { mode: "doubles", first: "A", scoreA: 0, scoreB: 0, target: 21, games_to_win: 1, ours: "A", ours_row: "bottom", scoreboard: true, scoreboard_scale: 1, game: 1 },
+  _resultDraftTs: 0, _manualDraftTs: 0,
   suggest: null, config: null, job: null, renderJob: null, result: null, selEvent: null,
   pub: { exclude: [], scoreboard: true }, publicJob: null, players: null,
   pnames: {},          // 선수 이름 {사람 id: 이름} (선수 선택 단계)
@@ -38,6 +39,19 @@ const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const boardScalePercent = st => Math.round(clamp(Number(st.scoreboard_scale) || 1, .6, 1.6) * 100);
+function boardScaleField(st, id = "boardScale") {
+  const percent = boardScalePercent(st);
+  return `<div class="field board-scale-field"><label for="${id}">스코어보드 크기 <small class="opt" id="${id}Value">${percent}%</small></label>
+    <input id="${id}" type="range" min="60" max="160" step="5" value="${percent}" aria-label="스코어보드 크기"></div>`;
+}
+function bindBoardScale(root, id, onInput, onCommit = () => {}) {
+  const input = $(`#${id}`, root), value = $(`#${id}Value`, root);
+  if (!input) return;
+  const current = () => +input.value / 100;
+  input.oninput = () => { if (value) value.textContent = `${input.value}%`; onInput(current()); };
+  input.onchange = () => onCommit(current());
+}
 // 게임 규칙 버튼 값: 늘 단판. 21 · 25 · 직접 입력(5~50점, 듀스·코트 교대는 서버 rules_for 기본값)
 const ruleKey = f => [21, 25].includes(+f.target) ? String(+f.target) : "custom";   // 그 밖의 점수 = 직접 입력
 const SW_PAD = 1.5;   // s, '교대 후 첫 서브 시각'을 받아 이만큼 앞을 교대 시각으로 저장
@@ -53,6 +67,7 @@ async function api(path, opts = {}) {
   const o = { ...opts };
   if (o.json !== undefined) { o.body = JSON.stringify(o.json); o.headers = { "Content-Type": "application/json", ...(o.headers || {}) }; delete o.json; }
   const r = await fetch(path, o);
+  if (r.status === 401 && !path.startsWith("/api/auth/")) window.location.replace("/login");
   if (!r.ok) {
     let msg = `${r.status} ${r.statusText}`;
     try { const j = await r.json(); msg = typeof j.detail === "string" ? j.detail : JSON.stringify(j.detail); } catch { }
@@ -284,13 +299,14 @@ async function autoCourt(silent = false) {
   if (S.autoBusy) return;
   if (!silent && S.cmode !== "auto" && (S.cpts.length || S.clines.length) && !confirm("지금 찍은 점을 지우고 자동으로 찾은 코트로 바꿀까요?")) return;
   pushHist();
-  S.cmode = "auto"; S.autoBusy = true; S.autoRes = null; S.pick = null; S.sel = null; S.guide = null;
+  S.cmode = "auto"; S.autoBusy = true; S.autoRes = null; S.autoLineOnly = false; S.pick = null; S.sel = null; S.guide = null;
   S.cpts = []; S.clines = []; S.fit = null; fitSeq++; drawOverlay(); renderPanel();
   try {
     const r = await api(`/api/videos/${S.vid}/court/auto`, { method: "POST", json: { frame: S.frame } });
-    S.autoRes = { sets: [{ points: r.points, lines: r.lines }, ...(r.alts || [])], idx: 0, sure: !!r.sure, frame: S.frame };
+    S.autoLineOnly = r.people_detection === false;
+    S.autoRes = { sets: [{ points: r.points, lines: r.lines }, ...(r.alts || [])], idx: 0, sure: !!r.sure, frame: S.frame, peopleDetection: r.people_detection };
     applyAuto(0);
-  } catch (e) { S.autoRes = { err: e.message, sets: [] }; S.cpts = []; S.clines = []; S.fit = null; drawOverlay(); }
+  } catch (e) { S.autoLineOnly = false; S.autoRes = { err: e.message, sets: [] }; S.cpts = []; S.clines = []; S.fit = null; drawOverlay(); }
   S.autoBusy = false; renderPanel(); saveLocal();
 }
 function applyAuto(i) {
@@ -406,10 +422,11 @@ async function loadLabCourt() {
 /* ---------------- 상태 저장 (새로고침해도 이어서) ---------------- */
 function saveLocal() {
   if (!S.vid) return;
-  const keep = { ts: Date.now() / 1000, frame: S.frame, corners: S.corners, cpts: S.cpts, clines: S.clines, wide: S.wide, inner: S.inner, cmode: S.cmode, half: S.half, assign: S.assign, people: S.people, detFrame: S.detFrame, teams: S.teams, pnames: S.pnames, fmt: S.fmt, showLines: S.showLines, showPose: S.showPose };
+  const keep = { ts: Date.now() / 1000, frame: S.frame, corners: S.corners, cpts: S.cpts, clines: S.clines, wide: S.wide, inner: S.inner, cmode: S.cmode, half: S.half, autoLineOnly: S.autoLineOnly, assign: S.assign, people: S.people, detFrame: S.detFrame, teams: S.teams, pnames: S.pnames, fmt: S.fmt, resultSetup: S.result?.setup || null, resultDraftTs: S._resultDraftTs || 0, manual: S.man || null, manualDraftTs: S._manualDraftTs || 0, showLines: S.showLines, showPose: S.showPose };
   localStorage.setItem("ss:" + S.vid, JSON.stringify(keep));
 }
 function loadLocal(vid) { try { return JSON.parse(localStorage.getItem("ss:" + vid) || "null"); } catch { return null; } }
+window.addEventListener("pagehide", saveLocal);
 function setHash() { history.replaceState(null, "", S.vid ? `#/v/${S.vid}/${S.step === 6 ? "edit" : S.step}` : "#/"); }
 
 /* ---------------- 테마 ---------------- */
@@ -419,6 +436,55 @@ function curTheme() { return root.dataset.theme || (matchMedia("(prefers-color-s
 function setThemeLabel() { $("#themeLabel").textContent = curTheme() === "dark" ? "다크" : "라이트"; }
 $("#themeBtn").onclick = () => { root.dataset.theme = curTheme() === "dark" ? "light" : "dark"; localStorage.setItem("ss:theme", root.dataset.theme); setThemeLabel(); };
 setThemeLabel();
+
+async function bindAccount() {
+  try {
+    const { user } = await api("/api/auth/me");
+    if (!user || user.status !== "active") { window.location.replace("/login"); return; }
+    S.user = user;
+    $("#userChip").textContent = user.display_name;
+    $("#userChip").classList.remove("hidden");
+    $("#logoutBtn").classList.remove("hidden");
+    if (user.role === "admin") { $("#adminLink").classList.remove("hidden"); document.body.classList.add("is-admin"); }
+    $("#logoutBtn").onclick = async () => {
+      try { await fetch("/auth/logout", { method: "POST" }); window.location.replace("/login"); }
+      catch (error) { toast("로그아웃하지 못했어요: " + error.message, true); }
+    };
+  } catch (error) {
+    toast("계정 정보를 불러오지 못했어요: " + error.message, true);
+  }
+}
+
+let installPrompt = null;
+const installBtn = $("#installBtn");
+const standalone = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+if (matchMedia("(max-width: 640px)").matches && !standalone) installBtn.classList.remove("hidden");
+window.addEventListener("beforeinstallprompt", event => {
+  event.preventDefault();
+  installPrompt = event;
+  installBtn.classList.remove("hidden");
+});
+installBtn.onclick = async () => {
+  if (installPrompt) {
+    try {
+      await installPrompt.prompt();
+      const choice = await installPrompt.userChoice;
+      if (choice.outcome === "accepted") installBtn.classList.add("hidden");
+    } catch (error) {
+      toast("앱 설치 창을 열지 못했어요: " + error.message, true);
+    } finally {
+      installPrompt = null;
+    }
+  } else if (/iPad|iPhone|iPod/.test(navigator.userAgent)) {
+    toast("공유 버튼을 누른 뒤 ‘홈 화면에 추가’를 선택해 주세요.");
+  } else {
+    toast("앱 설치는 HTTPS 주소에서 지원돼요.", true);
+  }
+};
+window.addEventListener("appinstalled", () => installBtn.classList.add("hidden"));
+if ("serviceWorker" in navigator && window.isSecureContext) {
+  window.addEventListener("load", () => navigator.serviceWorker.register("/sw.js").catch(error => console.error("Service worker registration failed:", error)));
+}
 
 /* ---------------- 헤더 칩 ---------------- */
 async function checkHealth() {
@@ -507,12 +573,22 @@ async function renderUpload(v) {
         ${courtSVG()}
         <div class="fill" style="height:0"></div>
         <svg class="shuttle" style="top:80%"><use href="#i-shuttle"/></svg>
-        <div class="label"><span class="big">영상 놓기</span><span class="small">또는 클릭해서 고르기 · mp4 · mov</span></div>
+        <div class="label"><span class="big">영상 놓기</span><span class="small">또는 클릭해서 고르기 · mp4 · mov · 1GB까지</span></div>
       </div>
+      <p class="keep-note admin-hide">영상은 가장 최근 1개만 보관돼요. 새 영상을 올리면 이전 영상과 분석 결과가 지워지니, 필요한 영상은 먼저 받아 두세요.</p>
       <input type="file" id="file" accept="video/*,.mp4,.mov,.mkv,.avi,.webm" hidden>
     </div>
   </section></main>
+  <nav class="mobile-home-nav" id="homeNav" aria-label="홈 화면 바로가기">
+    <button type="button" data-home-scroll="drop" aria-current="true"><span aria-hidden="true">＋</span>영상 올리기</button>
+    <button type="button" data-home-scroll="recent"><span aria-hidden="true">▤</span>최근 경기</button>
+  </nav>
   <p class="footnote">카메라가 고정된 영상을 가정해요. 파일명은 상관없어요 (서버에는 영문 ID로 저장돼요).</p>`;
+  $$("#homeNav button").forEach(button => button.onclick = () => {
+    const target = document.getElementById(button.dataset.homeScroll);
+    target?.scrollIntoView({ behavior: "smooth", block: "start" });
+    $$("#homeNav button").forEach(item => item.setAttribute("aria-current", String(item === button)));
+  });
   const drop = $("#drop"), file = $("#file");
   drop.onclick = () => !drop.classList.contains("uploading") && file.click();
   drop.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); drop.click(); } };
@@ -526,6 +602,7 @@ async function renderRecent() {
   const box = $("#recent"); if (!box) return;
   let list = [];
   try { list = await api("/api/videos"); } catch { return; }
+  S.recentList = list;
   if (!list.length) { box.innerHTML = ""; return; }
   box.innerHTML = `<h3>이어서 작업하기 <small class="cnt">${list.length}개</small></h3><div class="recent-list${list.length > 5 ? " scroll" : ""}">${list.map(m => `
     <div class="recent-item" data-id="${m.id}" role="button" tabindex="0">
@@ -543,7 +620,11 @@ async function renderRecent() {
     await api(`/api/videos/${b.dataset.del}`, { method: "DELETE" }); localStorage.removeItem("ss:" + b.dataset.del); toast("삭제했어요"); renderRecent();
   });
 }
+const MAX_UPLOAD = 1 << 30;   // 서버 main.MAX_UPLOAD 와 같게
 function upload(f) {
+  if (f.size > MAX_UPLOAD) { toast(`영상은 1GB까지 올릴 수 있어요 (이 파일은 ${fmtBytes(f.size)})`, true); return; }
+  const prev = S.user?.role === "admin" ? [] : (S.recentList || []);
+  if (prev.length && !confirm(`새 영상을 올리면 이전 영상 '${prev.map(m => m.name).join("', '")}'과 분석 결과가 지워져요. 받아 둘 영상이 있으면 먼저 받으세요.\n\n계속 올릴까요?`)) return;
   const drop = $("#drop"); drop.classList.add("uploading");
   const fill = $(".fill", drop), sh = $(".shuttle", drop), label = $(".label", drop);
   label.innerHTML = `<span class="big">${esc(f.name)}</span><span class="small">${fmtBytes(f.size)} 올리는 중</span>`;
@@ -558,8 +639,9 @@ function upload(f) {
   };
   xhr.onload = () => {
     let j; try { j = JSON.parse(xhr.responseText); } catch { j = {}; }
-    if (xhr.status >= 300) { toast(j.detail || "업로드 실패", true); renderUpload($("#view")); return; }
-    toast("업로드했어요");
+    if (xhr.status >= 300) { toast(j.detail || (xhr.status === 413 ? "영상은 1GB까지 올릴 수 있어요" : "업로드 실패"), true); renderUpload($("#view")); return; }
+    toast(j.removed?.length ? `업로드했어요 · 이전 영상 ${j.removed.length}개를 지웠어요` : "업로드했어요");
+    (j.removed || []).forEach(id => { try { localStorage.removeItem("ss:" + id); } catch { } });
     openVideo(j.id, 1);
   };
   xhr.onerror = () => { toast("네트워크 오류로 업로드하지 못했어요", true); renderUpload($("#view")); };
@@ -569,8 +651,8 @@ function upload(f) {
 async function openVideo(id, step) {
   try {
     const meta = await api(`/api/videos/${id}`);
-    Object.assign(S, { vid: id, meta, man: null, mSel: -1, mode: null, suggest: null, result: null, review: null, people: [], detFrame: -1, assign: {}, pnames: {}, move: null, hl: null, hlJob: null, job: null, renderJob: null, selEvent: null,
-      cpts: [], clines: [], pick: null, sel: null, drag: null, fit: null, autoRes: null, snap: null, hist: [], hskip: [], htgt: null });
+    Object.assign(S, { vid: id, meta, man: null, mSel: -1, mode: null, suggest: null, result: null, review: null, people: [], detFrame: -1, assign: {}, pnames: {}, move: null, hl: null, hlJob: null, job: null, renderJob: null, selEvent: null, _resultDraftTs: 0, _manualDraftTs: 0,
+      cpts: [], clines: [], pick: null, sel: null, drag: null, fit: null, autoRes: null, autoLineOnly: false, snap: null, hist: [], hskip: [], htgt: null });
     S.config = meta.config || null;
     const loc = loadLocal(id);
     const W = meta.width, H = meta.height;
@@ -591,6 +673,7 @@ async function openVideo(id, step) {
       S.showLines = loc.showLines ?? true; S.showPose = loc.showPose ?? true;
     }
     if (locCourt) {
+      S.autoLineOnly = !!loc.autoLineOnly;
       S.assign = loc.assign || {}; S.people = loc.people || [];
       S.detFrame = loc.detFrame ?? -1; S.teams = loc.teams || S.teams; S.pnames = loc.pnames || {}; S.fmt = { ...S.fmt, ...(loc.fmt || {}) };
     } else if (S.config) {
@@ -611,6 +694,19 @@ async function openVideo(id, step) {
     if (S.cmode === "half") halfNext();
     refit(true);
     if (meta.has_result) { try { S.result = await api(`/api/videos/${id}/result`); } catch { } }
+    if (S.result && loc?.resultSetup && (loc.resultDraftTs || 0) > (S.result.updated || 0)) {
+      const fields = ["ours", "ours_row", "scoreboard_scale", "tournament", "event", "division", "colorA", "colorB"];
+      const draft = Object.fromEntries(fields.filter(k => k in loc.resultSetup).map(k => [k, loc.resultSetup[k]]));
+      const input = S.result.setup.input;
+      Object.assign(S.result.setup, draft);
+      Object.assign(S.fmt, draft);
+      try {
+        S.result.setup = await api(`/api/videos/${id}/board`, { method: "PATCH", json: draft });
+        if (input) S.result.setup.input = input;
+        S._resultDraftTs = 0; saveLocal();
+      }
+      catch (e) { toast("새로고침 전 작성한 내용은 복구했지만 서버 저장에 실패했어요: " + e.message, true); }
+    }
     applyTeamColors(colorSetup());
     const aj = meta.active_jobs?.analyze; if (aj && ["queued", "running"].includes(aj.state)) S.job = aj;
     const rj = meta.active_jobs?.render; if (rj && ["queued", "running"].includes(rj.state)) S.renderJob = rj;
@@ -921,63 +1017,51 @@ function drawPeople(g, view = false) {   // view: 경기 설정 단계 — 지�
   });
 }
 
-/* ---------------- 스코어보드 (상대팀 위 / 우리팀 아래) ---------------- */
+/* ---------------- 스코어보드 (팀 순서 설정 반영) ---------------- */
 function setupNow() { return { ...S.fmt, nameA: S.teams.A.name, nameB: S.teams.B.name }; }
-const titleText = st => [String(st.tournament || "").trim(), [st.event, st.division].map(x => String(x || "").trim()).filter(Boolean).join(" ")].filter(Boolean).join(" / ");
-function drawTitle(g, setup, u) {
-  const tour = String(setup.tournament || "").trim();
-  const tag = [setup.event, setup.division].map(x => String(x || "").trim()).filter(Boolean).join(" ");
-  if (!tour && !tag) return;
-  const W = S.meta.width, H = 50, tg = el("g", {}, g);
-  const bg = el("rect", { x: 0, y: 0, height: H, rx: 14, class: "sb-bg" }, tg);
-  el("rect", { x: 14, y: 13, width: 5, height: H - 26, rx: 3, fill: "var(--accent)" }, tg);
-  let x = 31;
-  if (tour) {
-    const t = el("text", { x, y: H / 2, "font-size": 21, "font-weight": 700, fill: "#fff", "dominant-baseline": "central", style: "font-family:'Noto Sans KR',sans-serif" }, tg);
-    t.textContent = tour; x += (t.getComputedTextLength?.() || tour.length * 20);
-  }
-  if (tag) {
-    if (tour) x += 12;
-    const pill = el("rect", { x, y: 10, height: H - 20, rx: 9, fill: "var(--accent)" }, tg);
-    const p = el("text", { x: 0, y: H / 2 + 1, "font-size": 17, "font-weight": 800, fill: "var(--accent-ink)", "text-anchor": "middle", "dominant-baseline": "central", style: "font-family:'Noto Sans KR',sans-serif" }, tg);
-    p.textContent = tag;
-    const pw = (p.getComputedTextLength?.() || tag.length * 16) + 26;
-    pill.setAttribute("width", pw); p.setAttribute("x", x + pw / 2); x += pw;
-  }
-  const bw = x + 10; bg.setAttribute("width", bw);
-  tg.setAttribute("transform", `translate(${W - 24 * u - bw * u},${24 * u}) scale(${u})`);
-}
+const titleText = st => [String(st.tournament || "").trim(), [st.event, st.division].map(x => String(x || "").trim()).filter(Boolean).join(" ")].filter(Boolean).join(" · ");
 function drawScoreboard(g, state, setup, u, popTeam = null) {
-  drawTitle(g, setup, u);
   const ours = setup.ours || "A", opp = ours === "A" ? "B" : "A";
-  const rows = [{ t: opp, label: "상대" }, { t: ours, label: "우리" }];
+  const rows = [opp, ours];
   if (setup.ours_row === "top") rows.reverse();   // 우리 팀을 윗줄로
+  const title = [String(setup.tournament || "").trim(), [setup.event, setup.division].map(x => String(x || "").trim()).filter(Boolean).join(" ")].filter(Boolean).join(" · ");
+  const titleH = title ? 42 : 8;
   const X = 24 * u, Y = 24 * u, Wd = 380, RH = 58;
-  const sb = el("g", { transform: `translate(${X},${Y}) scale(${u})` }, g);
-  el("rect", { x: 0, y: 0, width: Wd, height: 30 + RH * 2 + 8, rx: 14, class: "sb-bg" }, sb);
-  const hd = el("text", { x: 16, y: 21, class: "sb-head" }, sb);
-  hd.textContent = `GAME ${state.game || 1} · ${setup.target}점 · ${setup.mode === "singles" ? "단식" : "복식"}`;
+  const size = clamp(Number(setup.scoreboard_scale) || 1, .6, 1.6);
+  const sb = el("g", { transform: `translate(${X},${Y}) scale(${u * size})` }, g);
+  el("rect", { x: 0, y: 0, width: Wd, height: titleH + RH * 2 + 8, rx: 14, class: "sb-bg" }, sb);
+  if (title) {
+    el("rect", { x: 12, y: 11, width: 5, height: titleH - 22, rx: 3, fill: "var(--accent)" }, sb);
+    const hd = el("text", { x: 28, y: titleH / 2, class: "sb-head", "letter-spacing": 0, style: "font-family:'Noto Sans KR',sans-serif" }, sb);
+    let label = title;
+    hd.textContent = label;
+    while ((hd.getComputedTextLength?.() || label.length * 10) > Wd - 44 && label.length > 4) {
+      label = label.slice(0, -2) + "…";
+      hd.textContent = label;
+    }
+  }
   const names = { A: setup.nameA, B: setup.nameB };
-  rows.forEach((r, i) => {
-    const y = 30 + i * RH; const row = el("g", { transform: `translate(0,${y})` }, sb);
+  rows.forEach((t, i) => {
+    const y = titleH + i * RH; const row = el("g", { transform: `translate(0,${y})` }, sb);
     if (i === 1) el("line", { x1: 12, y1: 0, x2: Wd - 12, y2: 0, stroke: "rgba(255,255,255,.10)" }, row);
-    const tc = teamHex(r.t, setup), dark = lumHex(tc) < .03;   // 검정 팀은 테두리로 보이게
-    el("rect", { x: 12, y: 10, width: 7, height: RH - 20, rx: 3, fill: `var(--team${r.t})`, ...(dark ? { stroke: "rgba(255,255,255,.55)", "stroke-width": 1.2 } : {}) }, row);
-    let nm = names[r.t] || ("팀 " + r.t); if (nm.length > 7) nm = nm.slice(0, 6) + "…";
-    const nmEl = el("text", { x: 32, y: RH / 2, class: "sb-name" }, row); nmEl.textContent = nm;
-    const tw = Math.min(nm.length * 24 + 42, 200);
-    const mine = r.label === "우리";
-    el("rect", { x: tw, y: RH / 2 - 11, width: 40, height: 22, rx: 6, fill: mine ? "var(--accent)" : "rgba(255,255,255,.14)" }, row);
-    const tg = el("text", { x: tw + 20, y: RH / 2, class: "sb-tag", "text-anchor": "middle", fill: mine ? "var(--accent-ink)" : "#cfd8d2" }, row); tg.textContent = r.label;
-    if (state.server === r.t) {
+    const tc = teamHex(t, setup), dark = lumHex(tc) < .03;   // 검정 팀은 테두리로 보이게
+    el("rect", { x: 12, y: 10, width: 7, height: RH - 20, rx: 3, fill: `var(--team${t})`, ...(dark ? { stroke: "rgba(255,255,255,.55)", "stroke-width": 1.2 } : {}) }, row);
+    let label = names[t] || ("팀 " + t);
+    const nmEl = el("text", { x: 32, y: RH / 2, class: "sb-name" }, row);
+    nmEl.textContent = label;
+    while (label.length > 1 && (nmEl.getComputedTextLength?.() || label.length * 20) > Wd - 182) {
+      label = Array.from(label).slice(0, -1).join("");
+      nmEl.textContent = label + "…";
+    }
+    if (state.server === t) {
       const sv = el("g", { transform: `translate(${Wd - 118},${RH / 2})` }, row);
       el("circle", { r: 13, fill: "var(--accent)" }, sv);
       el("path", { d: "M-4,4 L-6,-6 L6,-6 L4,4 Z", fill: "none", stroke: "var(--accent-ink)", "stroke-width": 1.8, "stroke-linejoin": "round" }, sv);
       el("circle", { cy: 5, r: 3, fill: "var(--accent-ink)" }, sv);
     }
-    const box = el("rect", { x: Wd - 86, y: 6, width: 74, height: RH - 12, rx: 10, fill: `color-mix(in srgb,var(--team${r.t}) 85%,#000)`, class: popTeam === r.t ? "sb-flash" : "", ...(dark ? { stroke: "rgba(255,255,255,.45)", "stroke-width": 1.5 } : {}) }, row);
+    el("rect", { x: Wd - 86, y: 6, width: 74, height: RH - 12, rx: 10, fill: `color-mix(in srgb,var(--team${t}) 85%,#000)`, class: popTeam === t ? "sb-flash" : "", ...(dark ? { stroke: "rgba(255,255,255,.45)", "stroke-width": 1.5 } : {}) }, row);
     const scg = el("g", { transform: `translate(${Wd - 49},${RH / 2})` }, row);
-    const sc = el("text", { x: 0, y: 1, class: "sb-score" + (popTeam === r.t ? " sb-pop" : "") }, scg); sc.textContent = state.score[r.t];
+    const sc = el("text", { x: 0, y: 1, class: "sb-score" + (popTeam === t ? " sb-pop" : "") }, scg); sc.textContent = state.score[t];
     if (inkOn(mixHex(tc, "#000000", .15)) !== "#fff" && popTeam !== r.t) sc.style.fill = "#141a16";
   });
 }
@@ -1156,8 +1240,9 @@ function courtPanel(P, chip) {
       const stale = !ar.restored && ar.frame != null && ar.frame !== S.frame;
       if (ar.sets.length > 1) h += `<div class="cands"><span class="lbl">후보</span><div class="seg">${ar.sets.map((_, i) => `<button data-c="${i}" class="${ar.idx === i ? "on" : ""}">${i + 1}${i === 0 ? " · 추천" : ""}</button>`).join("")}</div></div>
         <p class="hint-s">라인이 어긋나 보이면 다른 후보를 눌러 비교해 보세요</p>`;
+      const lineOnly = ar.peopleDetection === false || (ar.restored && S.autoLineOnly);
       h += `<div class="ask ${ar.sure || ar.restored ? "" : "warn"}"><div><b>연두 라인이 영상의 코트 라인과 겹치나요?</b>
-        <span>${ar.restored ? "앞서 자동으로 찾은 코트예요." : ar.idx > 0 ? `${ar.idx + 1}번 후보예요.` : ar.sure ? "자동 검사로는 잘 맞아요." : "자동 검사로는 확실하지 않아요."} 네트 앞뒤 양쪽 반코트를 모두 확인해 주세요.</span></div></div>
+        <span>${lineOnly ? "선수 감지 모델이 없어 코트 라인만으로 찾았어요. 자동 결과를 확인해 주세요. " : ar.restored ? "앞서 자동으로 찾은 코트예요. " : ar.idx > 0 ? `${ar.idx + 1}번 후보예요. ` : ar.sure ? "자동 검사로는 잘 맞아요. " : "자동 검사로는 확실하지 않아요. "}네트 앞뒤 양쪽 반코트를 모두 확인해 주세요.</span></div></div>
         ${stale ? `<p class="next-why">장면을 바꿨어요. <button class="link-btn" id="autoRun">이 장면에서 다시 찾기</button></p>` : ""}
         ${courtNextBtn()}
         <button class="cta ghost" id="toHalf">아니요 · 반코트를 직접 찍을게요</button>
@@ -1258,7 +1343,7 @@ function renderPanel0() {
       <div class="toggle-row">안쪽 라인도 고르기<button class="switch ${S.inner ? "on" : ""}" id="innerSw" role="switch" aria-checked="${S.inner}" aria-label="안쪽 라인도 고르기"></button></div>
       <div class="toggle-row">화면 밖 여백<div class="seg wide-seg" id="wideSeg">${["끔", "조금", "넓게", "아주 넓게"].map((x, i) => `<button data-v="${i}" class="${(+S.wide || 0) === i ? "on" : ""}">${x}</button>`).join("")}</div></div>
       <div class="toggle-row">코트 라인 미리보기<button class="switch ${S.showLines ? "on" : ""}" id="lineSw" role="switch" aria-checked="${S.showLines}" aria-label="코트 라인 미리보기"></button></div>
-      <div class="btn-row"><button class="icon-btn sm" id="labCourt" title="같은 영상의 라벨 데이터 코트 설정(점·라인)을 가져와요">라벨 코트 불러오기</button><button class="icon-btn sm" id="clearCourt">모두 지우기</button></div>
+      <div class="btn-row"><button class="icon-btn sm admin-only" id="labCourt" title="같은 영상의 라벨 데이터 코트 설정(점·라인)을 가져와요">라벨 코트 불러오기</button><button class="icon-btn sm" id="clearCourt">모두 지우기</button></div>
       <ul class="checks" style="margin-top:12px">
         <li class="${eq >= 8 ? "ok" : "bad"}"><i>${eq >= 8 ? "✓" : "!"}</i>점·라인 충분 (식 8개 이상)</li>
         ${(() => { const m = sidesMissing(); return `<li class="${m.length ? "bad" : "ok"}"><i>${m.length ? "!" : "✓"}</i>${m.length ? `안 정해진 쪽: <b>${m.map(x => x.nm).join(", ")}</b> · 그쪽 교차점 2개(또는 라인)를 찍어 주세요` : "바깥 네 면 모두 정해짐"}</li>`; })()}
@@ -1341,7 +1426,8 @@ function renderPanel0() {
       <div class="field"><label>팀 색 <small class="opt">유니폼 색에 맞추면 보기 좋아요</small></label>
         ${["A", "B"].map(t => `<div class="cpick-row"><span class="nm" style="color:var(--team${t}tx,var(--team${t}))">${esc(T[t].name)}</span>${colorPick(t, f)}</div>`).join("")}</div>
       <div class="field"><label>첫 서브 팀</label>${seg("first", [["A", T.A.name], ["B", T.B.name]])}</div>
-      <div class="field"><label>스코어보드에서 우리 팀 줄</label>${seg("ours_row", [["top", "윗줄"], ["bottom", "아랫줄"]])}</div>
+      <div class="field"><label>스코어보드 팀 위치 변경</label>${seg("ours_row", [["top", "우리 팀 위"], ["bottom", "우리 팀 아래"]])}</div>
+      ${boardScaleField(f)}
       <div class="field"><label>게임 규칙</label><div class="seg" id="ruleSeg">${[["21", "21점"], ["25", "25점"], ["custom", "직접 입력"]].map(([v, l]) => `<button data-v="${v}" class="${ruleKey(f) === v ? "on" : ""}">${l}</button>`).join("")}</div>
         ${ruleKey(f) === "custom" ? `<div class="rule-in"><input type="number" id="ruleN" min="5" max="50" value="${+f.target > 0 ? +f.target : ""}" placeholder="예: 15" aria-label="경기 점수"><span>점 경기</span>
           <small>${+f.target > 0 ? `${+f.target}점 먼저 · ${+f.target - 1}:${+f.target - 1} 부터 2점 차 · 최대 ${+f.target + 9}점 · ${Math.ceil(+f.target / 2)}점에 코트 교대` : "5~50 사이로 넣어 주세요"}</small></div>` : ""}</div>
@@ -1378,6 +1464,7 @@ function renderPanel0() {
       f.target = n; f.games_to_win = 1; renderPanel(); drawOverlay(); saveLocal();
     });
     $("#boardSw").onclick = () => { f.scoreboard = !f.scoreboard; renderPanel(); drawOverlay(); saveLocal(); };
+    bindBoardScale(P, "boardScale", scale => { f.scoreboard_scale = scale; drawOverlay(); saveLocal(); });
     bindTitleFields(f, (upd, quiet) => { Object.assign(f, upd); saveLocal(); if (!quiet) renderPanel(); drawOverlay(); });
     ["fA", "fB"].forEach(id => $("#" + id).oninput = () => {
       const a = $("#fA").value, b = $("#fB").value;
@@ -1862,47 +1949,68 @@ async function drawReport(cv) {
   S._rpT = tf;
   const st_ = $("#rpSceneTxt"); if (st_) st_.textContent = S.meta.report_t != null ? `직접 고름 · ${fmtTime(tf)}` : `자동 · 가장 긴 랠리 ${fmtTime(tf)}`;
   const im = await loadImg(`/api/videos/${S.vid}/frames/${Math.round(tf * fps)}?w=1080`);
-  const IH = 520;
+  const IH = 390;
   if (im) { const s = Math.max(W / im.width, IH / im.height); g.drawImage(im, (W - im.width * s) / 2, (IH - im.height * s) / 2, im.width * s, im.height * s); }
   const sh = g.createLinearGradient(0, 0, 0, IH); sh.addColorStop(0, "rgba(10,16,13,.55)"); sh.addColorStop(.55, "rgba(10,16,13,.35)"); sh.addColorStop(1, "rgba(13,21,18,1)");
   g.fillStyle = sh; g.fillRect(0, 0, W, IH);
   // 머리말
   g.fillStyle = ACC; g.font = `800 30px ${NUM}`; g.textAlign = "left"; g.textBaseline = "top"; g.fillText("SMASH SCORE · 경기 리포트", 56, 48);
   const dm = (S.meta.name || "").match(/^(\d{4})(\d{2})(\d{2})/);
-  const head = [st.tournament && st.tournament !== "-" ? st.tournament : "", [st.event, st.division].filter(Boolean).join(" ")].filter(Boolean).join(" · ");
-  g.fillStyle = "#fff"; fit(head || "배드민턴 경기", `700 40px ${KR}`, W - 112); g.fillText(head || "배드민턴 경기", 56, 92);
-  if (dm) { g.fillStyle = "rgba(255,255,255,.75)"; g.font = `500 26px ${KR}`; g.fillText(`${dm[1]}.${dm[2]}.${dm[3]}`, 56, 146); }
+  if (dm) { g.fillStyle = "rgba(255,255,255,.75)"; g.font = `500 26px ${KR}`; g.fillText(`${dm[1]}.${dm[2]}.${dm[3]}`, 56, 116); }
   // 점수
   const fin = m.final, win = fin.A > fin.B ? "A" : fin.B > fin.A ? "B" : null;
   const names = t => [0, 1].map(j => M?.names?.[`${t}${j}`]).filter(n => n && !/^[AB]팀-선수[AB]$/.test(n)).join(" · ");
+  const title = [st.tournament && st.tournament !== "-" ? st.tournament : "", [st.event, st.division].filter(Boolean).join(" ")].filter(Boolean).join(" · ");
+  const cardY = 420, cardOffset = cardY - 212;
+  g.fillStyle = "rgba(8,14,11,.94)"; g.strokeStyle = "rgba(255,255,255,.14)"; g.lineWidth = 2;
+  g.beginPath(); g.roundRect(56, cardY, W - 112, 280, 24); g.fill(); g.stroke();
+  g.fillStyle = ACC; g.fillRect(82, cardY + 25, 7, 34);
+  g.fillStyle = "#fff"; fit(title || "경기 결과", `700 34px ${KR}`, W - 190); g.textAlign = "left"; g.fillText(title || "경기 결과", 108, cardY + 24);
   const side = (t, x, align) => {
     const tn = t === "A" ? st.nameA : st.nameB, col = t === "A" ? cA : cB;
-    g.textAlign = align; g.fillStyle = col; g.fillRect(align === "left" ? x : x - 8, 300, 8, 150);
+    g.textAlign = align; g.fillStyle = col; g.fillRect(align === "left" ? x : x - 8, 300 + cardOffset, 8, 150);
     const tx = align === "left" ? x + 26 : x - 26;
-    g.fillStyle = "#fff"; fit(tn, `800 40px ${KR}`, 330); g.fillText(tn, tx, 300);
-    const pn = names(t); if (pn) { g.fillStyle = "rgba(255,255,255,.7)"; fit(pn, `500 24px ${KR}`, 330); g.fillText(pn, tx, 350); }
-    if (win === t) { g.font = `800 26px ${NUM}`; const w = g.measureText("WIN").width + 24; const bx = align === "left" ? tx : tx - w; g.fillStyle = ACC; g.fillRect(bx, 392, w, 38); g.fillStyle = "#152000"; g.textAlign = "left"; g.fillText("WIN", bx + 12, 397); }
+    g.fillStyle = "#fff"; fit(tn, `800 40px ${KR}`, 330); g.fillText(tn, tx, 300 + cardOffset);
+    const pn = names(t); if (pn) { g.fillStyle = "rgba(255,255,255,.7)"; fit(pn, `500 24px ${KR}`, 330); g.fillText(pn, tx, 350 + cardOffset); }
+    if (win === t) { g.font = `800 26px ${NUM}`; const w = g.measureText("WIN").width + 24; const bx = align === "left" ? tx : tx - w; g.fillStyle = ACC; g.fillRect(bx, 392 + cardOffset, w, 38); g.fillStyle = "#152000"; g.textAlign = "left"; g.fillText("WIN", bx + 12, 397 + cardOffset); }
   };
   side("A", 56, "left"); side("B", W - 56, "right");
   g.textAlign = "center"; g.font = `800 200px ${NUM}`; g.textBaseline = "alphabetic";
-  g.fillStyle = cA; g.fillText(String(fin.A), W / 2 - 120, 470); g.fillStyle = "rgba(255,255,255,.5)"; g.font = `800 120px ${NUM}`; g.fillText(":", W / 2, 455);
-  g.fillStyle = cB; g.font = `800 200px ${NUM}`; g.fillText(String(fin.B), W / 2 + 120, 470);
-  // 점수 흐름 (작은 그래프)
-  const gx = 56, gy = 610, gw = W - 112, gh = 230;
+  g.fillStyle = cA; g.fillText(String(fin.A), W / 2 - 120, 470 + cardOffset); g.fillStyle = "rgba(255,255,255,.5)"; g.font = `800 120px ${NUM}`; g.fillText(":", W / 2, 455 + cardOffset);
+  g.fillStyle = cB; g.font = `800 200px ${NUM}`; g.fillText(String(fin.B), W / 2 + 120, 470 + cardOffset);
+  // 점수 흐름
+  const gx = 56, gy = 770, gw = W - 112, gh = 170;
   g.textBaseline = "top"; g.textAlign = "left"; g.fillStyle = "rgba(255,255,255,.85)"; g.font = `700 26px ${KR}`; g.fillText("점수 흐름", gx, gy - 46);
+  let lx = gx + gw;
+  for (const t of ["B", "A"]) {
+    const label = t === "A" ? st.nameA : st.nameB, col = t === "A" ? cA : cB;
+    fit(label, `500 20px ${KR}`, 190);
+    const tw = g.measureText(label).width;
+    lx -= tw; g.fillStyle = "rgba(255,255,255,.8)"; g.textAlign = "left"; g.fillText(label, lx, gy - 43);
+    lx -= 18; g.fillStyle = col; g.fillRect(lx, gy - 36, 10, 10); lx -= 12;
+  }
   g.fillStyle = "rgba(255,255,255,.05)"; g.fillRect(gx, gy, gw, gh);
   const n = m.rallies.length, top = Math.max(fin.A, fin.B, 1);
-  const X = i => gx + 10 + (gw - 20) * (n ? i / n : 0), Y = v => gy + gh - 10 - (gh - 20) * v / top;
+  const plotL = gx + 44, plotR = gx + gw - 44, plotT = gy + 12, plotB = gy + gh - 12;
+  const X = i => plotL + (plotR - plotL) * (n ? i / n : 0), Y = v => plotB - (plotB - plotT) * v / top;
+  const step = Math.max(1, Math.ceil(top / 4)), grid = new Set([0, top]);
+  for (let v = step; v < top; v += step) grid.add(v);
+  for (const v of grid) {
+    g.strokeStyle = "rgba(255,255,255,.1)"; g.lineWidth = 1; g.beginPath(); g.moveTo(plotL, Y(v)); g.lineTo(plotR, Y(v)); g.stroke();
+    g.fillStyle = "rgba(255,255,255,.45)"; g.font = `500 16px ${NUM}`; g.textAlign = "right"; g.textBaseline = "middle"; g.fillText(String(v), plotL - 10, Y(v));
+  }
+  g.textBaseline = "top";
   for (const [t, col] of [["A", cA], ["B", cB]]) {
     let v = +(st["score" + t] || 0); g.strokeStyle = col; g.lineWidth = 5; g.beginPath(); g.moveTo(X(0), Y(v));
     m.rallies.forEach((x, i) => { if (x.won === t) { g.lineTo(X(i + 1), Y(v)); v++; g.lineTo(X(i + 1), Y(v)); } });
     g.lineTo(X(n), Y(v)); g.stroke();
+    g.fillStyle = col; g.font = `800 20px ${NUM}`; g.textAlign = "left"; g.fillText(String(fin[t]), plotR + 9, Y(fin[t]) - 10);
   }
   // 수치
   const nm = t => t === "A" ? st.nameA : st.nameB;
   const cells = [["랠리", `${m.rallies.length}`], ["최장 랠리", m.longest ? `${m.longest.len.toFixed(0)}초` : "–"], ["평균 랠리", `${m.avg.toFixed(1)}초`],
     ["최다 연속 득점", m.best.n ? `${m.best.n}점` : "–", m.best.n ? nm(m.best.team) : ""], ["리드 변경", `${m.leadChanges}회`], ["경기 시간", fmtTime(m.duration)]];
-  const cw = (W - 112 - 40) / 3, ch = 130, cy = 900;
+  const cw = (W - 112 - 40) / 3, ch = 120, cy = 950;
   cells.forEach(([k, v, sub], i) => {
     const x = 56 + (i % 3) * (cw + 20), y = cy + Math.floor(i / 3) * (ch + 20);
     g.fillStyle = "rgba(255,255,255,.06)"; g.fillRect(x, y, cw, ch);
@@ -2012,7 +2120,7 @@ function renderRPanel() {
         <button class="icon-btn sm" id="stNow">지금 시각</button><button class="icon-btn sm" id="stSet">적용</button>${st.start_t != null ? `<button class="icon-btn sm" id="stClear">해제</button>` : ""}</div>
     </div>
     <p class="desc">득점 목록 · 놓친 득점 추가 · 후보 검토는 <b>영상 바로 아래</b>에 있어요.</p>
-    <button class="icon-btn" id="toLabel" style="width:100%;margin-top:10px" title="지금 남은 서브와 서브 팀, 최종 점수를 영상 정답 라벨로 보내요">영상 정답 라벨로 보내기</button>
+    <button class="icon-btn admin-only" id="toLabel" style="width:100%;margin-top:10px" title="지금 남은 서브와 서브 팀, 최종 점수를 영상 정답 라벨로 보내요">영상 정답 라벨로 보내기</button>
     <button class="cta" id="toSave" style="margin-top:10px">수정 끝 · 결과 보기</button>` : `
     ${(() => { const n = suspects().length; return `<button class="icon-btn edit-go" id="toEdit">점수 수정하기${n ? ` · <b class="warn-t">확인 필요 ${n}개</b>` : ""}</button>`; })()}
     <p class="desc">점수가 틀렸으면 위 버튼으로 수정 페이지에서 고치세요. 고친 점수는 여기 영상·스코어보드에 바로 반영돼요.</p>
@@ -2022,7 +2130,8 @@ function renderRPanel() {
     <h3>스코어보드</h3>
     <div class="field"><label>우리 팀</label><div class="seg" id="bOurs">${["A", "B"].map(t => `<button data-v="${t}" class="${(st.ours || "A") === t ? "on" : ""}">${nm(t)}</button>`).join("")}</div></div>
     <div class="field"><label>팀 색</label>${["A", "B"].map(t => `<div class="cpick-row"><span class="nm" style="color:var(--team${t}tx,var(--team${t}))">${nm(t)}</span>${colorPick(t, st)}</div>`).join("")}</div>
-    <div class="field"><label>우리 팀 줄</label><div class="seg" id="bRow">${[["top", "윗줄"], ["bottom", "아랫줄"]].map(([v, l]) => `<button data-v="${v}" class="${(st.ours_row || "bottom") === v ? "on" : ""}">${l}</button>`).join("")}</div></div>
+    <div class="field"><label>스코어보드 팀 위치 변경</label><div class="seg" id="bRow">${[["top", "우리 팀 위"], ["bottom", "우리 팀 아래"]].map(([v, l]) => `<button data-v="${v}" class="${(st.ours_row || "bottom") === v ? "on" : ""}">${l}</button>`).join("")}</div></div>
+    ${boardScaleField(st, "resultBoardScale")}
     <p class="desc" style="margin:-4px 0 12px">바꾸면 영상 위 스코어보드에 바로 보여요. 점수 영상·공개용 영상은 다시 만들어야 반영돼요.</p>
     <h3>내보내기</h3>
     <div class="exports">
@@ -2090,14 +2199,33 @@ function renderRPanel() {
     await patch([{ action: "add_point", t: Math.max(video.currentTime, (all.at(-1)?.t || 0) + 1), team: T }]); toast("마지막 랠리 점수를 추가했어요");
   };
   const setBoard = async upd => {
-    try { S.result.setup = await api(`/api/videos/${S.vid}/board`, { method: "PATCH", json: upd }); Object.assign(S.fmt, upd); saveLocal(); renderRPanel(); lastStateKey = ""; }
+    Object.assign(S.result.setup, upd); Object.assign(S.fmt, upd); S._resultDraftTs = Date.now() / 1000; saveLocal(); lastStateKey = "";
+    const savedDraftTs = S._resultDraftTs;
+    try {
+      const saved = await api(`/api/videos/${S.vid}/board`, { method: "PATCH", json: upd });
+      if (S._resultDraftTs === savedDraftTs) {
+        S.result.setup = saved; S._resultDraftTs = 0; saveLocal();
+      }
+      renderRPanel(); lastStateKey = "";
+    }
     catch (e) { toast(e.message, true); }
   };
   if (S.step === 7) bindTitleFields(st, (upd, quiet) => quiet
-    ? api(`/api/videos/${S.vid}/board`, { method: "PATCH", json: upd }).then(r => { Object.assign(S.result.setup, r); Object.assign(S.fmt, upd); saveLocal(); }).catch(e => toast(e.message, true))
+    ? (() => {
+      const savedDraftTs = S._resultDraftTs;
+      return api(`/api/videos/${S.vid}/board`, { method: "PATCH", json: upd }).then(r => {
+        if (S._resultDraftTs === savedDraftTs) {
+          Object.assign(S.result.setup, r); Object.assign(S.fmt, upd);
+          S._resultDraftTs = 0; saveLocal();
+        }
+      }).catch(e => toast(e.message, true));
+    })()
     : setBoard(upd));
   $$("#bOurs button").forEach(b => b.onclick = () => setBoard({ ours: b.dataset.v }));
   $$("#bRow button").forEach(b => b.onclick = () => setBoard({ ours_row: b.dataset.v }));
+  bindBoardScale($("#rpanel") || document, "resultBoardScale", scale => {
+    st.scoreboard_scale = scale; S.result.setup.scoreboard_scale = scale; S._resultDraftTs = Date.now() / 1000; saveLocal(); lastStateKey = "";
+  }, scale => setBoard({ scoreboard_scale: scale }));
   bindColorPick($("#rpanel") || document, st, upd => setBoard(upd).then(() => { applyTeamColors(S.result?.setup); if (S.move) renderMove?.(); }));
   if (S.step !== 7) return;
   $("#renderBtn").onclick = startRender;
@@ -2313,13 +2441,13 @@ async function addMissed(team) {
   toast(`${fmtTime(t)}에 끝난 랠리 → ${nm(team)} 득점 추가${sc ? ` · 점수 ${sc.A}:${sc.B}` : ""} · 잘못 넣었으면 그 줄의 '추가 취소'`);
 }
 
-/* ---------------- 대회 정보 (오른쪽 위 글 · 저장 파일 이름) ---------------- */
+/* ---------------- 대회 정보 (스코어보드 · 저장 파일 이름) ---------------- */
 const EVENTS = ["남복", "여복", "혼복", "남단", "여단"];
 function titleFields(st) {
   return `<div class="field"><label>대회명</label><input class="sw-in" id="tTour" value="${esc(st.tournament || "")}" maxlength="40" placeholder="예: 한국건강관리협회"></div>
     <div class="field"><label>종목</label><div class="seg" id="tEvent">${EVENTS.map(x => `<button data-v="${x}" class="${st.event === x ? "on" : ""}">${x}</button>`).join("")}</div></div>
     <div class="field"><label>급수 · 조</label><input class="sw-in" id="tDiv" value="${esc(st.division || "")}" maxlength="20" placeholder="예: D조"></div>
-    <p class="desc">영상 오른쪽 위에 <b id="tPrev">${esc(titleText(st) || "대회명 / 종목 급수")}</b> 로 나와요 · 적는 대로 영상 위에 보여요</p>`;
+    <p class="desc">스코어보드 상단에 <b id="tPrev">${esc(titleText(st) || "대회명 / 종목 급수")}</b>를 함께 표시해요 · 점수 규칙·게임 표시는 빼고 대회 정보로 교체돼요</p>`;
 }
 let titleT;
 // 적는 대로 영상 위에 바로 그리고, 0.7초 뒤 저장 (입력 칸은 다시 그리지 않아 커서가 안 튐)
@@ -2328,6 +2456,9 @@ function bindTitleFields(st, save) {
   const live = () => {
     const upd = { tournament: t.value.trim(), division: d.value.trim() };
     Object.assign(st, upd);
+    if (S.result?.setup === st) { Object.assign(S.fmt, upd); S._resultDraftTs = Date.now() / 1000; }
+    if (S.man?.setup === st) S._manualDraftTs = Date.now() / 1000;
+    saveLocal();
     const tp = $("#tPrev"); if (tp) tp.textContent = titleText(st) || "대회명 / 종목 급수";
     const fp = $("#fnPrev"); if (fp) fp.textContent = saveName(st) + ".mp4";
     lastStateKey = ""; if (S.step <= 4) drawOverlay();
@@ -2499,7 +2630,7 @@ function pollRender() {
 const MSTEPS = ["영상 업로드", "방식 고르기", "경기 설정", "점수 기록", "저장"];
 const M_RULES = { 21: { deuce: true, cap: 30, gtw: 2 }, 15: { deuce: true, cap: 21, gtw: 2 }, 25: { deuce: false, cap: 25, gtw: 1 } };
 const mDefault = () => ({ nameA: "팀 A", nameB: "팀 B", target: 21, games_to_win: 1, first: "A", scoreA: 0, scoreB: 0, game: 1,
-  ours: "A", ours_row: "bottom", mode: "doubles", scoreboard: true, tournament: "", event: "", division: "" });
+  ours: "A", ours_row: "bottom", mode: "doubles", scoreboard: true, scoreboard_scale: 1, tournament: "", event: "", division: "" });
 let mSaveT = null, mPlayCache = null, mUndo = [], mBannerT = null, mDrag = null;
 
 function mRules(target) { return M_RULES[target] || { deuce: true, cap: target + 9, gtw: 2 }; }
@@ -2528,15 +2659,20 @@ function manualPlay(st, points) {
 function mPlay() { return mPlayCache || (mPlayCache = manualPlay(S.man.setup, S.man.points)); }
 function mChanged(now = false, keepConfirm = false) {
   mPlayCache = null; if (!keepConfirm) S.man.confirmed = false;
+  S._manualDraftTs = Date.now() / 1000; saveLocal();
   clearTimeout(mSaveT); mSaveT = setTimeout(mSaveNow, now ? 0 : 600);
   const tag = $("#mSaved"); if (tag) { tag.textContent = "저장 중"; tag.classList.remove("ok"); }
 }
 async function mSaveNow() {
   clearTimeout(mSaveT); mSaveT = null;
   try {
+    const savedDraftTs = S._manualDraftTs;
     await api(`/api/videos/${S.vid}/manual`, { method: "PUT", json: S.man });
+    if (S._manualDraftTs === savedDraftTs) {
+      S._manualDraftTs = 0; saveLocal();
+      const tag = $("#mSaved"); if (tag) { tag.textContent = "자동 저장됨"; tag.classList.add("ok"); }
+    }
     S.meta.has_result = true;
-    const tag = $("#mSaved"); if (tag) { tag.textContent = "자동 저장됨"; tag.classList.add("ok"); }
   } catch (e) { toast("저장하지 못했어요: " + e.message, true); }
 }
 // 규칙과 맞는지: null = 맞음 · {title, body}
@@ -2562,6 +2698,13 @@ async function goM(n) {
 async function mLoad() {
   let m = null; try { m = await api(`/api/videos/${S.vid}/manual`); } catch { }
   S.man = { setup: { ...mDefault(), ...(m?.setup || {}) }, points: m?.points || [], highlights: m?.highlights || [], confirmed: !!m?.confirmed };
+  const loc = loadLocal(S.vid);
+  if (loc?.manual && (loc.manualDraftTs || 0) > (m?.updated || 0)) {
+    S.man = loc.manual;
+    S._manualDraftTs = loc.manualDraftTs;
+    saveLocal();
+    await mSaveNow();
+  }
   S.mHlStart = null;
   mPlayCache = null; mUndo = [];
 }
@@ -2654,7 +2797,8 @@ function renderMSetup(v) {
       <div class="field"><label>첫 서브</label>${seg("first", [["A", esc(mName("A"))], ["B", esc(mName("B"))]], st.first)}</div>
       ${titleFields(st)}
       <div class="field"><label>우리 팀</label>${seg("ours", [["A", esc(mName("A"))], ["B", esc(mName("B"))]], st.ours)}</div>
-      <div class="field"><label>스코어보드에서 우리 팀 줄</label>${seg("ours_row", [["top", "윗줄"], ["bottom", "아랫줄"]], st.ours_row)}</div>
+      <div class="field"><label>스코어보드 팀 위치 변경</label>${seg("ours_row", [["top", "우리 팀 위"], ["bottom", "우리 팀 아래"]], st.ours_row)}</div>
+      ${boardScaleField(st, "manualBoardScale")}
       <details class="field more"${+st.scoreA || +st.scoreB ? " open" : ""}><summary>경기 중간부터 찍은 영상이면 · 시작 점수</summary>
         <div class="score-in">${sb("A", "scoreA")}<span class="vs">VS</span>${sb("B", "scoreB")}</div>
 </details>
@@ -2673,6 +2817,7 @@ function renderMSetup(v) {
   $$(".seg[data-g]", v).forEach(s => $$("button", s).forEach(b => b.onclick = () => {
     const g = s.dataset.g, val = ["games_to_win", "game"].includes(g) ? +b.dataset.v : b.dataset.v; upd({ [g]: val });
   }));
+  bindBoardScale(v, "manualBoardScale", scale => upd({ scoreboard_scale: scale }, false));
   $$(".pm button", v).forEach(b => b.onclick = () => upd({ [b.dataset.k]: clamp((+st[b.dataset.k] || 0) + +b.dataset.d, 0, 40) }));
   bindTitleFields(st, (o, quiet) => upd(o, !quiet));
   $("#mStart").onclick = async () => { await mSaveNow(); goM(3); };
@@ -3085,6 +3230,7 @@ document.addEventListener("keydown", e => {
 window.addEventListener("resize", () => { if (S.step >= 6 && S.result) renderWorm(); });
 
 /* ---------------- 시작 ---------------- */
+bindAccount();
 checkHealth();
 const mh = decodeURIComponent(location.hash).match(/^#\/v\/([A-Za-z0-9가-힣_-]+)(?:\/(m?\d|edit))?/);
 if (mh) openVideo(mh[1], mh[2] == null ? undefined : mh[2] === "edit" ? 6 : mh[2].startsWith("m") ? mh[2] : +mh[2]); else go(0);
